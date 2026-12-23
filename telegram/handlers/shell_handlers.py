@@ -7,13 +7,15 @@ agent restarts, and emergency halt protocols.
 
 import os
 import sys
+import time
+import shlex
 import subprocess
 import logging
 from typing import Any, Tuple
 
 from core.command_executor import SecureCommandExecutor, IS_TERMUX
 from storage.repository import ExecutionLogRepository
-from security.sanitizer import InputSanitizer
+from security.sanitizer import InputSanitizer, SecurityValidationError
 
 logger = logging.getLogger("VoidTelegram.ShellHandlers")
 
@@ -82,10 +84,22 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
         status_msg = bot.reply_to(message, f"⚙️ *Executing:* `{cmd[:40]}...`", parse_mode="Markdown")
 
         try:
-            # Execute command with 15s timeout
+            argv = shlex.split(cmd)
+            argv = InputSanitizer.validate_arg_vector(argv)
+        except (ValueError, SecurityValidationError) as exc:
+            bot.edit_message_text(
+                f"🚫 *Rejected unsafe/invalid command:* `{str(exc)}`",
+                message.chat.id,
+                status_msg.message_id,
+                parse_mode="Markdown",
+            )
+            return
+
+        try:
+            # Execute command via strict arg vector (NEVER shell=True) with 15s timeout
             proc = subprocess.run(
-                cmd,
-                shell=True,
+                argv,
+                shell=False,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -96,9 +110,10 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
             return_code = proc.returncode
 
             output = stdout if stdout else (stderr if stderr else "[Command completed with no output]")
-            # Clamp output to Telegram message limits
+            # Clamp output to Telegram message limits and prevent code-fence breakout
             if len(output) > 3500:
                 output = output[:3500] + "\n... [truncated]"
+            output = output.replace("```", "'''")
 
             status_icon = "✅" if return_code == 0 else f"⚠️ (exit {return_code})"
 
