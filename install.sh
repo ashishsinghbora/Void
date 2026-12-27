@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # ⚡ VOID - Zero-Friction One-Line Bootstrap Installer
-# Repository: https://github.com/ashishsinghbora/void
+# Repository: https://github.com/ashishsinghbora/Void
 # ==============================================================================
 
 set -e
@@ -194,7 +194,7 @@ elif [ -d "$HOME/void" ] && [ -f "$HOME/void/app.py" ]; then
 else
     TARGET_DIR="$HOME/void"
     log_info "Cloning Void repository from GitHub into $TARGET_DIR..."
-    git clone https://github.com/ashishsinghbora/void.git "$TARGET_DIR"
+    git clone https://github.com/ashishsinghbora/Void.git "$TARGET_DIR"
     cd "$TARGET_DIR"
 fi
 
@@ -266,5 +266,5 @@ echo -e "  Or launch directly:"
 echo -e "     ${C_CYAN}void start --telegram YOUR_BOT_TOKEN --admin-id YOUR_USER_ID${C_RESET}"
 echo ""
 echo -e "${C_BOLD}One-Line Command to Share with Friends:${C_RESET}"
-echo -e "  ${C_YELLOW}curl -sSL https://raw.githubusercontent.com/ashishsinghbora/void/main/install.sh | bash${C_RESET}"
+echo -e "  ${C_YELLOW}curl -sSL https://raw.githubusercontent.com/ashishsinghbora/Void/main/install.sh | bash${C_RESET}"
 echo ""

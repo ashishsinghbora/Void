@@ -161,7 +161,13 @@ def register_billing_handlers(bot: Any, controller: Any) -> None:
     def handle_pre_checkout(pre_checkout_query):
         query_id = pre_checkout_query.id
         payload = pre_checkout_query.invoice_payload
-        is_ok, reason = global_payment_service.validate_pre_checkout(query_id, payload)
+        is_ok, reason = global_payment_service.validate_pre_checkout(
+            query_id,
+            payload,
+            user_id=getattr(getattr(pre_checkout_query, "from_user", None), "id", None),
+            currency=getattr(pre_checkout_query, "currency", None),
+            total_amount=getattr(pre_checkout_query, "total_amount", None),
+        )
 
         if is_ok:
             bot.answer_pre_checkout_query(query_id, ok=True)

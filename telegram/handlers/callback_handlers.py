@@ -118,7 +118,6 @@ def register_callback_handlers(bot: Any, controller: Any) -> None:
             else:
                 lines = ["📁 *Recent Cloud Vault Files:*\n"]
                 for r in records:
-                    ts = r.created_at[:16].replace("T", " ")
                     mb = round(r.file_size / (1024 * 1024), 2)
                     lines.append(f"• `#{r.id}` *{r.file_name}* ({mb} MB) | `{r.category}` | Msg `#{r.telegram_message_id}`")
                 bot.send_message(chat_id, "\n".join(lines), parse_mode="Markdown")

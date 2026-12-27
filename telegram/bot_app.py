@@ -31,10 +31,15 @@ class TelegramBotApp:
         enable_webapp: bool = True,
         webapp_port: int = 8080,
     ):
-        self.token = token or os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        self.token = (
+            token
+            or os.environ.get("TELEGRAM_TOKEN", "")
+            or os.environ.get("TELEGRAM_BOT_TOKEN", "")
+        ).strip()
         self.admin_ids = admin_ids
         self.enable_webapp = enable_webapp
         self.webapp_port = webapp_port
+        self.webapp_host = os.environ.get("VOID_TMA_HOST", "127.0.0.1").strip() or "127.0.0.1"
 
         self.db = global_bot_db
         self.payment_service = global_payment_service
@@ -45,7 +50,7 @@ class TelegramBotApp:
             admin_ids=self.admin_ids,
         )
         self.webapp_server = MiniAppServer(
-            host="0.0.0.0",
+            host=self.webapp_host,
             port=self.webapp_port,
             bot_token=self.token,
         ) if self.enable_webapp else None
@@ -65,7 +70,7 @@ class TelegramBotApp:
         if self.webapp_server:
             try:
                 self.webapp_server.start()
-                logger.info(f"TMA Server active at http://0.0.0.0:{self.webapp_port}")
+                logger.info(f"TMA Server active at http://{self.webapp_host}:{self.webapp_port}")
             except Exception as e:
                 logger.warning(f"Failed to start TMA webapp server on port {self.webapp_port}: {e}")
 

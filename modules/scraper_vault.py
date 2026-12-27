@@ -41,6 +41,7 @@ class ScraperVaultService:
 
     def __init__(self, bot_instance: Any = None):
         self.bot = bot_instance
+        self._running: bool = False
         os.makedirs(VAULT_SCRAPES_DIR, exist_ok=True)
         self.price_watches: Dict[str, PriceWatchTarget] = {}
         self._load_saved_watches()
@@ -92,10 +93,12 @@ class ScraperVaultService:
         return False
 
     def scrape_url_price(self, url: str) -> Optional[float]:
-        """Fetches web page and extracts monetary figure using regex scanner."""
+        """Fetches web page (http/https only) and extracts monetary figure using regex scanner."""
         try:
+            from security.sanitizer import InputSanitizer
+            safe_url = InputSanitizer.validate_url(url)
             req = urllib.request.Request(
-                url,
+                safe_url,
                 headers={"User-Agent": "Mozilla/5.0 (Linux; Android 15) VoidEdgeAgent/2.0"},
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -174,7 +177,7 @@ class ScraperVaultService:
             caption=f"Vault Auto-Sync: {os.path.basename(file_path)} #{tag.upper()}",
         )
         return {
-            "success": res is not None,
+            "success": bool(isinstance(res, dict) and res.get("success")),
             "vault_file": res,
             "path": file_path,
         }

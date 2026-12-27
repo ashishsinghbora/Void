@@ -130,7 +130,9 @@ class SQLiteDatabase:
         with conn:
             cur = conn.cursor()
             cur.execute(sql, params)
-            return cur.lastrowid if cur.lastrowid else cur.rowcount
+            if sql.lstrip().upper().startswith("INSERT"):
+                return cur.lastrowid if cur.lastrowid else cur.rowcount
+            return cur.rowcount
 
     def close(self) -> None:
         """Closes thread connection."""

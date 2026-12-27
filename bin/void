@@ -84,7 +84,7 @@ show_help() {
 
 cmd_cli() {
     cd "$VOID_DIR"
-    exec "$PYTHON_BIN" "$VOID_DIR/termux_void.py" "$@"
+    exec "$PYTHON_BIN" "$VOID_DIR/termux_void.py" "$ACTION" "$@"
 }
 
 cmd_fastfetch() {
@@ -105,8 +105,8 @@ cmd_plugins() {
 import sys
 from extensions.manager import global_extension_manager
 
-action = '$ACTION'
-args = sys.argv[1:]
+action = sys.argv[1]
+args = sys.argv[2:]
 
 if action == 'list':
     loaded = global_extension_manager.list_extensions()
@@ -156,7 +156,7 @@ elif action in ('remove', 'uninstall', 'delete'):
     print('✅ ' + res['message'])
 else:
     print('Unknown plugins action: ' + action + '. Try list, search, install, or remove.')
-" "$@"
+" "$ACTION" "$@"
 }
 
 cmd_models() {
@@ -222,7 +222,7 @@ elif args[0] == 'set' and len(args) > 1:
     print(f'✅ Vault group ID set to {cid}')
 else:
     print('Usage: void vault [status|backup|files|set <group_id>]')
-" "$@"
+" "$ACTION" "$@"
 }
 
 cmd_start() {
@@ -240,7 +240,7 @@ cmd_start() {
     fi
 
     echo -e "${C_GREEN}[INFO]${C_RESET} Starting Void Autonomous Edge Stack..."
-    exec "$PYTHON_BIN" "$VOID_DIR/app.py" "$@"
+    exec "$PYTHON_BIN" "$VOID_DIR/app.py" "$ACTION" "$@"
 }
 
 cmd_start_bg() {
@@ -257,7 +257,7 @@ cmd_start_bg() {
         rm -f "$PID_FILE"
     fi
 
-    ROGUE_PIDS=$(pgrep -f "python.*app.py" || true)
+    ROGUE_PIDS=$(pgrep -f "python.*$VOID_DIR/app.py" || true)
     if [ -n "$ROGUE_PIDS" ]; then
         echo -e "${C_YELLOW}[INFO]${C_RESET} Stopping stale Void process ($ROGUE_PIDS)..."
         kill -15 $ROGUE_PIDS 2>/dev/null || true
@@ -295,7 +295,7 @@ cmd_stop() {
         rm -f "$PID_FILE"
     fi
 
-    ROGUE_PIDS=$(pgrep -f "python.*app.py" || true)
+    ROGUE_PIDS=$(pgrep -f "python.*$VOID_DIR/app.py" || true)
     if [ -n "$ROGUE_PIDS" ]; then
         echo -e "${C_YELLOW}[INFO]${C_RESET} Halting active Void processes: $ROGUE_PIDS"
         kill -15 $ROGUE_PIDS 2>/dev/null || kill -9 $ROGUE_PIDS 2>/dev/null

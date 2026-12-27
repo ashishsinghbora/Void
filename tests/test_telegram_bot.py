@@ -19,8 +19,15 @@ def test_telegram_controller_authorization():
 
 def test_telegram_controller_open_when_no_admin_configured():
     ctrl = AuthenticatedTelegramController(token=MOCK_BOT_TOKEN, admin_ids=set())
-    # When no admin IDs are set, all are allowed (logs warning)
-    assert ctrl._is_authorized(123456) is True
+    # Secure default: fail-closed when no admin IDs are configured
+    with patch.dict("os.environ", {"VOID_ALLOW_AUTO_ADMIN": "0"}, clear=False):
+        assert ctrl._is_authorized(123456) is False
+
+    # Explicit opt-in pairing mode pairs the first caller when enabled
+    with patch.dict("os.environ", {"VOID_ALLOW_AUTO_ADMIN": "1"}, clear=False), \
+         patch("core.bot_setup.TelegramSetupWizard.save_configuration"):
+        assert ctrl._is_authorized(123456) is True
+        assert ctrl._is_authorized(999999) is False
 
 
 def test_telegram_keyboards():

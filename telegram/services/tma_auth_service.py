@@ -53,6 +53,8 @@ class TelegramMiniAppAuthService:
 
         auth_date = int(auth_date_raw)
         now = int(time.time())
+        if auth_date > now + 300:
+            return False, None, "Invalid 'auth_date' in the future"
         if now - auth_date > max_age_seconds:
             return False, None, f"initData expired (age: {now - auth_date}s, max: {max_age_seconds}s)"
 

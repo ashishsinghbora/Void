@@ -75,13 +75,15 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
                 "Usage: `/sh <command>`\n"
                 "Example: `/sh uname -a`\n"
                 "Example: `/sh df -h`\n"
-                "Example: `/sh ps aux | grep python`",
+                "Example: `/sh ps aux`\n"
+                "_Note: commands run without a shell (`shell=False`); pipes/redirects are disabled._",
                 parse_mode="Markdown",
             )
             return
 
         cmd = parts[1].strip()
-        status_msg = bot.reply_to(message, f"⚙️ *Executing:* `{cmd[:40]}...`", parse_mode="Markdown")
+        cmd_preview = cmd[:40].replace("`", "")
+        status_msg = bot.reply_to(message, f"⚙️ *Executing:* `{cmd_preview}...`", parse_mode="Markdown")
 
         try:
             argv = shlex.split(cmd)
@@ -96,18 +98,11 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
             return
 
         try:
-            # Execute command via strict arg vector (NEVER shell=True) with 15s timeout
-            proc = subprocess.run(
-                argv,
-                shell=False,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=15,
-            )
-            stdout = proc.stdout.strip()
-            stderr = proc.stderr.strip()
-            return_code = proc.returncode
+            # Execute command via centralized bounded executor (NEVER shell=True, sanitized env)
+            res = SecureCommandExecutor.run_bounded(argv, timeout=15, max_output_bytes=65536)
+            stdout = res["stdout"]
+            stderr = res["stderr"]
+            return_code = res["returncode"]
 
             output = stdout if stdout else (stderr if stderr else "[Command completed with no output]")
             # Clamp output to Telegram message limits and prevent code-fence breakout
@@ -119,7 +114,7 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
 
             try:
                 bot.edit_message_text(
-                    f"{status_icon} *Shell Output:* `{cmd[:30]}`\n```text\n{output}\n```",
+                    f"{status_icon} *Shell Output:* `{cmd_preview[:30]}`\n```text\n{output}\n```",
                     message.chat.id,
                     status_msg.message_id,
                     parse_mode="Markdown",
@@ -192,8 +187,8 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
         elif data == "sh_restart_agent":
             bot.send_message(chat_id, "🔄 *Agent Reload:* Refreshing runtime cache and subsystems...", parse_mode="Markdown")
             try:
-                from core.lru_cache import BoundedLRUCache
-                controller._rate_limiter.reset() if hasattr(controller._rate_limiter, "reset") else None
+                if hasattr(controller._rate_limiter, "prune_stale"):
+                    controller._rate_limiter.prune_stale(0)
                 bot.send_message(chat_id, "✅ Subsystems reloaded cleanly.", parse_mode="Markdown")
             except Exception as e:
                 bot.send_message(chat_id, f"⚠️ Reload notice: {e}")

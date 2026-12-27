@@ -307,8 +307,22 @@ def test_device_service(temp_db):
 # ---------------------------------------------------------------------------
 # 6. Mini App Micro Server Health & Static Tests
 # ---------------------------------------------------------------------------
+def _make_signed_init_data(user_id: int = 987654321, username: str = "alice_edge", bot_token: str = TEST_BOT_TOKEN) -> str:
+    now = int(time.time())
+    params = {
+        "auth_date": str(now),
+        "query_id": "AAHdF6IQAAAAAN0XohDhrP_V",
+        "user": json.dumps({"id": user_id, "first_name": "Alice", "username": username}),
+    }
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(params.items()))
+    secret_key = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
+    correct_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"auth_date={params['auth_date']}&query_id={params['query_id']}&user={urllib.parse.quote(params['user'])}&hash={correct_hash}"
+
+
 def test_miniapp_server_routes():
     import urllib.request
+    import urllib.error
     import socket
 
     # Find free port
@@ -321,24 +335,67 @@ def test_miniapp_server_routes():
     time.sleep(0.3)
 
     try:
-        # GET /health
+        # GET /health (public)
         url_health = f"http://127.0.0.1:{free_port}/health"
         with urllib.request.urlopen(url_health, timeout=2.0) as resp:
             data = json.loads(resp.read().decode())
             assert data["status"] == "healthy"
 
-        # GET /
+        # GET / (public shell)
         url_index = f"http://127.0.0.1:{free_port}/"
         with urllib.request.urlopen(url_index, timeout=2.0) as resp:
             html = resp.read().decode()
             assert "Void Edge Orchestrator" in html
 
-        # GET /api/telemetry
+        # Unauthenticated /api/telemetry must be rejected (401)
         url_telem = f"http://127.0.0.1:{free_port}/api/telemetry"
-        with urllib.request.urlopen(url_telem, timeout=2.0) as resp:
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(url_telem, timeout=2.0)
+        assert exc_info.value.code == 401
+
+        # Empty init_data on /api/auth/validate must NOT grant dev_mode PRO access
+        auth_req = urllib.request.Request(
+            f"http://127.0.0.1:{free_port}/api/auth/validate",
+            data=json.dumps({"init_data": ""}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(auth_req, timeout=2.0)
+        assert exc_info.value.code == 401
+
+        # Valid signed init_data exchanges for a session token
+        signed_init = _make_signed_init_data()
+        valid_auth_req = urllib.request.Request(
+            f"http://127.0.0.1:{free_port}/api/auth/validate",
+            data=json.dumps({"init_data": signed_init}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(valid_auth_req, timeout=2.0) as resp:
+            auth_data = json.loads(resp.read().decode())
+            assert auth_data["success"] is True
+            assert "session_token" in auth_data
+            token = auth_data["session_token"]
+
+        # Authenticated GET /api/telemetry succeeds
+        telem_req = urllib.request.Request(
+            url_telem,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(telem_req, timeout=2.0) as resp:
             data = json.loads(resp.read().decode())
             assert "memory" in data
             assert "battery" in data
+
+        # Untrusted Origin does not receive wildcard CORS header
+        cors_req = urllib.request.Request(
+            url_health,
+            headers={"Origin": "https://evil.example"},
+        )
+        with urllib.request.urlopen(cors_req, timeout=2.0) as resp:
+            assert resp.headers.get("Access-Control-Allow-Origin") != "*"
+            assert resp.headers.get("Access-Control-Allow-Origin") is None
 
     finally:
         server.stop()

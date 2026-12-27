@@ -19,13 +19,12 @@ class AuthenticationMiddleware:
         self._admin_ids = admin_ids if admin_ids is not None else self._load_admin_ids()
 
     def _load_admin_ids(self) -> Set[int]:
-        raw = os.environ.get("ADMIN_TELEGRAM_ID", "").strip()
+        raw = os.environ.get("ADMIN_TELEGRAM_ID", "") or os.environ.get("TELEGRAM_ADMIN_IDS", "")
         ids = set()
-        if raw:
-            for part in raw.split(","):
-                clean = part.strip()
-                if clean.isdigit():
-                    ids.add(int(clean))
+        for part in raw.strip().split(","):
+            clean = part.strip()
+            if clean.isdigit():
+                ids.add(int(clean))
         return ids
 
     def authenticate_user(self, telegram_id: int, username: Optional[str] = None, first_name: Optional[str] = None) -> User:
