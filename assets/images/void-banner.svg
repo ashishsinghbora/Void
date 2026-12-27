@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="VOID - Versatile On-device Intelligent Daemon">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#07070c"/>
+      <stop offset="55%" stop-color="#0d0b1a"/>
+      <stop offset="100%" stop-color="#06121a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="22%" cy="40%" r="45%">
+      <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="82%" cy="62%" r="42%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="320" rx="18" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#grid)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#glow1)"/>
+  <rect width="1200" height="320" rx="18" fill="url(#glow2)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="17" fill="none" stroke="url(#accent)" stroke-opacity="0.28" stroke-width="1.5"/>
+
+  <!-- Geometric mark -->
+  <g transform="translate(88, 92)">
+    <polygon points="68,0 136,39 136,117 68,156 0,117 0,39" fill="#0f0f1a" stroke="url(#accent)" stroke-width="2.5"/>
+    <polygon points="68,26 112,51 68,128 24,51" fill="none" stroke="#22d3ee" stroke-width="2" stroke-opacity="0.9"/>
+    <path d="M46 56 L68 106 L90 56" fill="none" stroke="url(#accent)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="68" cy="36" r="4" fill="#22d3ee"/>
+  </g>
+
+  <!-- Typography -->
+  <g transform="translate(268, 130)">
+    <text x="0" y="0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="13" letter-spacing="4" fill="#22d3ee" font-weight="600">ANDROID / TERMUX &amp; LINUX EDGE DAEMON</text>
+    <text x="0" y="64" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="68" letter-spacing="8" fill="#f8fafc" font-weight="800">VOID</text>
+    <text x="0" y="102" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="20" fill="#cbd5e1" font-weight="400">Versatile On-device Intelligent Daemon</text>
+  </g>
+
+  <!-- Subtle node diagram on right -->
+  <g transform="translate(880, 74)" opacity="0.9">
+    <line x1="60" y1="30" x2="180" y2="85" stroke="#8b5cf6" stroke-width="1.5" stroke-opacity="0.6"/>
+    <line x1="60" y1="140" x2="180" y2="85" stroke="#22d3ee" stroke-width="1.5" stroke-opacity="0.6"/>
+    <line x1="180" y1="85" x2="250" y2="30" stroke="#8b5cf6" stroke-width="1.2" stroke-opacity="0.5"/>
+    <line x1="180" y1="85" x2="250" y2="140" stroke="#22d3ee" stroke-width="1.2" stroke-opacity="0.5"/>
+    <rect x="0" y="12" width="108" height="36" rx="8" fill="#121220" stroke="#8b5cf6" stroke-opacity="0.6"/>
+    <text x="54" y="34" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#e2e8f0">TUI / CLI</text>
+    <rect x="0" y="122" width="108" height="36" rx="8" fill="#121220" stroke="#22d3ee" stroke-opacity="0.6"/>
+    <text x="54" y="144" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" fill="#e2e8f0">TELEGRAM</text>
+    <circle cx="180" cy="85" r="24" fill="#141129" stroke="url(#accent)" stroke-width="2"/>
+    <text x="180" y="89" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10" fill="#a78bfa" font-weight="700">CORE</text>
+    <circle cx="250" cy="30" r="8" fill="#8b5cf6" fill-opacity="0.85"/>
+    <circle cx="250" cy="140" r="8" fill="#22d3ee" fill-opacity="0.85"/>
+  </g>
+</svg>
