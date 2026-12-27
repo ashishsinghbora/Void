@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contributing — VOID</title>
+  <meta name="description" content="How to contribute code, security hardening, tests, and documentation to VOID.">
+  <meta name="theme-color" content="#07070c">
+  <link rel="icon" type="image/svg+xml" href="../assets/images/void-icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../index.html"><img src="../assets/images/void-icon.svg" alt="" width="30" height="30"><span>VOID</span></a>
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="../index.html">Home</a></li>
+          <li><a href="../documentation/index.html">Documentation</a></li>
+          <li><a href="../security/index.html">Security</a></li>
+          <li><a href="./index.html" aria-current="page">Contributing</a></li>
+        </ul>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm hide-mobile" href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button class="menu-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" data-menu-toggle>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="mobile-drawer" aria-label="Mobile navigation" data-mobile-drawer>
+    <a href="../index.html">Home</a>
+    <a href="../documentation/index.html">Documentation</a>
+    <a href="../security/index.html">Security</a>
+    <a href="./index.html">Contributing</a>
+  </nav>
+
+  <main id="main" class="container" style="padding:48px 24px 80px;">
+    <span class="eyebrow">Contributing</span>
+    <h1 style="margin:14px 0 12px; font-size:clamp(2rem,4vw,3rem); letter-spacing:-0.03em;">Contribute to VOID</h1>
+    <p style="margin:0 0 36px; color:var(--text-muted); max-width:66ch;">Keep changes minimal, preserve Termux/Linux compatibility, never introduce secrets, and back every fix with focused tests.</p>
+
+    <div class="doc-section">
+      <h2>Local Development Workflow</h2>
+      <div class="code-block">
+        <div class="code-block-header"><span>bash</span><button class="copy-btn" type="button" data-copy-target="#contrib-setup">Copy</button></div>
+        <pre id="contrib-setup">git clone https://github.com/ashishsinghbora/Void.git
+cd Void
+git checkout -b fix/describe-your-change
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+python3 -m compileall -q .
+python3 -m pytest -v</pre>
+      </div>
+    </div>
+
+    <div class="grid-2" style="gap:18px;">
+      <article class="card">
+        <h3>Engineering Rules</h3>
+        <ul style="margin:0; padding-left:18px; color:var(--text-muted); font-size:0.92rem; display:flex; flex-direction:column; gap:6px;">
+          <li>Never commit directly to <code class="inline">main</code>; open a pull request from a feature/fix branch.</li>
+          <li>Use <code class="inline">SecureCommandExecutor</code> with <code class="inline">shell=False</code> for subprocesses.</li>
+          <li>Keep the core daemon dependency-light (avoid adding heavy web frameworks).</li>
+          <li>Keep the public docs site separate from <code class="inline">telegram/webapp/</code>.</li>
+          <li>Update documentation only for behavior verified in source code.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h3>Good Starting Issues</h3>
+        <p style="margin-bottom:12px;">The highest-leverage open work is tracked in GitHub Issues <a href="https://github.com/ashishsinghbora/Void/issues" target="_blank" rel="noopener noreferrer">#3–#14</a>:</p>
+        <ul style="margin:0; padding-left:18px; color:var(--text-muted); font-size:0.92rem; display:flex; flex-direction:column; gap:6px;">
+          <li>Destructive-command confirmation (<a href="https://github.com/ashishsinghbora/Void/issues/3" target="_blank" rel="noopener noreferrer">#3</a>)</li>
+          <li>Global secret redaction logging filter (<a href="https://github.com/ashishsinghbora/Void/issues/5" target="_blank" rel="noopener noreferrer">#5</a>)</li>
+          <li>Pinned model SHA-256 checksums (<a href="https://github.com/ashishsinghbora/Void/issues/8" target="_blank" rel="noopener noreferrer">#8</a>)</li>
+          <li>Versioned SQLite migrations (<a href="https://github.com/ashishsinghbora/Void/issues/13" target="_blank" rel="noopener noreferrer">#13</a>)</li>
+          <li>Deterministic Brain Vault conflict resolution (<a href="https://github.com/ashishsinghbora/Void/issues/14" target="_blank" rel="noopener noreferrer">#14</a>)</li>
+        </ul>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom" style="border-top:0; padding-top:0;">
+        <span>VOID Contributing — <a href="../index.html">Home</a> • <a href="../documentation/index.html">Docs</a> • <a href="../security/index.html">Security</a></span>
+        <a href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">ashishsinghbora/Void</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/js/main.js" defer></script>
+</body>
+</html>

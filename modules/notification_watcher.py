@@ -179,7 +179,7 @@ class NotificationWatcher:
 
     def _handle_detected_otp(self, otp: ExtractedOTP) -> None:
         """Processes a detected OTP: copies to clipboard and forwards to Telegram."""
-        logger.info(f"⚡ Intercepted OTP for {otp.service}: {otp.code}")
+        logger.info(f"⚡ Intercepted OTP for {otp.service}: [REDACTED]")
 
         # 1. Auto-copy to Android clipboard for instant convenience
         try:

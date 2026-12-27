@@ -48,6 +48,10 @@ class ConversationRepository:
         rows = self._db.execute_query(sql, (session_id, limit))
         return [dict(r) for r in reversed(rows)]
 
+    def clear_session(self, session_id: str) -> int:
+        """Deletes all conversation messages belonging to the given session."""
+        return self._db.execute_update("DELETE FROM conversations WHERE session_id = ?;", (session_id,))
+
 
 class ExecutionLogRepository:
     """Stores step-by-step tool execution telemetry."""

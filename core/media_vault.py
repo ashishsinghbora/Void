@@ -17,6 +17,9 @@ from core.command_executor import IS_TERMUX
 logger = logging.getLogger("VoidAdvancedCore.MediaVault")
 
 
+Dict_Media = dict
+
+
 class MediaVaultManager:
     """Manages accessible media storage directories across Android Termux & desktop environments."""
 
@@ -90,7 +93,5 @@ class MediaVaultManager:
         entries.sort(key=lambda x: x["modified"], reverse=True)
         return entries[:limit]
 
-
-Dict_Media = dict
 
 global_media_vault = MediaVaultManager()

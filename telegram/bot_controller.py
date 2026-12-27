@@ -73,20 +73,26 @@ class AuthenticatedTelegramController:
             logger.warning("pyTelegramBotAPI not available. Telegram control plane disabled.")
 
     def _load_admin_ids(self) -> Set[int]:
-        """Loads whitelisted admin IDs from environment variable."""
-        raw = os.environ.get("ADMIN_TELEGRAM_ID", "").strip()
+        """Loads whitelisted admin IDs from environment variables."""
+        raw = os.environ.get("ADMIN_TELEGRAM_ID", "") or os.environ.get("TELEGRAM_ADMIN_IDS", "")
         ids = set()
-        if raw:
-            for item in raw.split(","):
-                clean = item.strip()
-                if clean.isdigit():
-                    ids.add(int(clean))
+        for item in raw.strip().split(","):
+            clean = item.strip()
+            if clean.isdigit():
+                ids.add(int(clean))
         return ids
 
     def _is_authorized(self, user_id: int) -> bool:
-        """Verifies if user ID matches whitelisted administrator."""
+        """Verifies if user ID matches whitelisted administrator (fail-closed by default)."""
         if not self._admin_ids:
-            logger.warning(f"ADMIN_TELEGRAM_ID not configured! Auto-whitelisting first caller: {user_id}")
+            allow_auto = os.environ.get("VOID_ALLOW_AUTO_ADMIN", "0").strip().lower() in ("1", "true", "yes")
+            if not allow_auto:
+                logger.error(
+                    f"Rejected Telegram user {user_id}: ADMIN_TELEGRAM_ID is not configured. "
+                    "Set ADMIN_TELEGRAM_ID (or run 'void setup-bot')."
+                )
+                return False
+            logger.warning(f"VOID_ALLOW_AUTO_ADMIN=1: pairing first caller {user_id} as administrator.")
             self._admin_ids.add(user_id)
             os.environ["ADMIN_TELEGRAM_ID"] = str(user_id)
             if not self._token.startswith("123456789:AAG_mock"):
@@ -95,7 +101,6 @@ class AuthenticatedTelegramController:
                     TelegramSetupWizard.save_configuration(self._token, user_id)
                 except Exception:
                     pass
-            # Auto-register admin user in database
             global_bot_db.get_or_create_user(telegram_id=user_id, default_role=UserRole.ADMIN)
             return True
 

@@ -121,13 +121,29 @@ class PaymentService:
             logger.warning(f"Malformed invoice payload '{payload}': {e}")
             return None
 
-    def validate_pre_checkout(self, query_id: str, invoice_payload: str) -> Tuple[bool, str]:
+    def validate_pre_checkout(
+        self,
+        query_id: str,
+        invoice_payload: str,
+        user_id: Optional[int] = None,
+        currency: Optional[str] = None,
+        total_amount: Optional[int] = None,
+    ) -> Tuple[bool, str]:
         """Verifies pre-checkout query before charging customer."""
         parsed = self.parse_invoice_payload(invoice_payload)
         if not parsed:
             return False, "Invalid invoice identifier or expired checkout session."
         if parsed["tier"] not in (UserTier.PRO, UserTier.ENTERPRISE):
             return False, "Selected tier is not eligible for commercial subscription."
+        if time.time() - parsed["timestamp"] > 86400:
+            return False, "Checkout session expired. Please generate a new invoice."
+        if user_id is not None and parsed["user_id"] != user_id:
+            return False, "Invoice does not belong to this Telegram user."
+        plan = self.get_plan(parsed["tier"])
+        if plan and currency == "XTR" and total_amount is not None and total_amount < plan.stars_price:
+            return False, "Payment amount does not match plan price."
+        if plan and currency == "USD" and total_amount is not None and total_amount < plan.fiat_cents:
+            return False, "Payment amount does not match plan price."
         return True, "OK"
 
     def fulfill_payment(
@@ -144,9 +160,28 @@ class PaymentService:
         Supports Telegram Stars (XTR) and fiat currencies.
         """
         parsed = self.parse_invoice_payload(invoice_payload)
-        target_tier = parsed["tier"] if parsed else UserTier.PRO
+        if not parsed or parsed["user_id"] != user_id:
+            logger.warning(f"Rejected payment fulfillment for user {user_id}: invalid or mismatched payload.")
+            return None
+        target_tier = parsed["tier"]
         plan = self.get_plan(target_tier)
-        duration_days = plan.duration_days if plan else 30
+        if not plan or target_tier not in (UserTier.PRO, UserTier.ENTERPRISE):
+            return None
+        if currency == "XTR" and total_amount < plan.stars_price:
+            logger.warning(f"Rejected underpaid XTR payment from user {user_id}: {total_amount} < {plan.stars_price}")
+            return None
+        if currency == "USD" and total_amount < plan.fiat_cents:
+            logger.warning(f"Rejected underpaid USD payment from user {user_id}: {total_amount} < {plan.fiat_cents}")
+            return None
+
+        # Idempotency check on telegram_payment_charge_id
+        if telegram_payment_charge_id:
+            existing = self.db.get_user_transactions(user_id, limit=50)
+            if any(tx.telegram_payment_charge_id == telegram_payment_charge_id for tx in existing):
+                logger.info(f"Duplicate payment charge {telegram_payment_charge_id} ignored.")
+                return self.db.get_active_subscription(user_id)
+
+        duration_days = plan.duration_days
 
         now = time.time()
         expires_at = now + (duration_days * 86400)

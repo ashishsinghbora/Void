@@ -58,12 +58,22 @@ class TieredTokenBucketRateLimiter:
             wait_sec = round(deficit / refill_rate, 1) if refill_rate > 0 else 1.0
             return False, max(0.1, wait_sec)
 
+    def prune_stale(self, max_idle_seconds: float = 3600.0) -> None:
+        """Removes idle rate-limit buckets to keep memory bounded."""
+        now = time.monotonic()
+        with self._lock:
+            stale = [k for k, v in self._buckets.items() if (now - v["last_refill"]) > max_idle_seconds]
+            for k in stale:
+                del self._buckets[k]
+
     def allow_request(self, user_id_str: str, tier: UserTier = None) -> Tuple[bool, float]:
         """Convenience wrapper for rate limiting by string user_id."""
         try:
             uid = int(user_id_str)
-        except Exception:
-            uid = 0
+        except (ValueError, TypeError):
+            return False, 1.0
+        if len(self._buckets) > 1000:
+            self.prune_stale()
         return self.check_rate_limit(uid)
 
 

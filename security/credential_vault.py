@@ -38,10 +38,22 @@ class CredentialVault:
             dklen=KEY_LENGTH_BYTES,
         )
 
+    @staticmethod
+    def _derive_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+        """Generates a non-repeating SHA-256 counter-mode keystream for pure-Python fallback."""
+        out = bytearray()
+        counter = 0
+        while len(out) < length:
+            block = hashlib.sha256(key + nonce + counter.to_bytes(8, "big")).digest()
+            out.extend(block)
+            counter += 1
+        return bytes(out[:length])
+
     @classmethod
     def encrypt_data(cls, plaintext: str, passphrase: str) -> str:
         """
-        Encrypts plaintext string using AES-256-GCM.
+        Encrypts plaintext string using AES-256-GCM (when cryptography is available)
+        or a counter-mode SHA-256 + HMAC-SHA256 authenticated envelope fallback.
         Returns a base64-encoded JSON envelope containing: salt, nonce, and ciphertext+tag.
         """
         salt = os.urandom(16)
@@ -51,18 +63,17 @@ class CredentialVault:
         if HAS_CRYPTOGRAPHY and AESGCM is not None:
             aesgcm = AESGCM(key)
             ciphertext = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
+            version = 1
         else:
-            # High-assurance pure-hash fallback envelope if compiled C-extensions are missing
-            pad_key = hashlib.sha256(key + nonce).digest()
             raw_bytes = plaintext.encode("utf-8")
-            keystream = (pad_key * ((len(raw_bytes) // len(pad_key)) + 1))[:len(raw_bytes)]
-            ciphertext = bytes([b ^ k for b, k in zip(raw_bytes, keystream)])
-            # Append HMAC tag for integrity
-            mac = hashlib.sha256(key + ciphertext).digest()
-            ciphertext += mac
+            keystream = cls._derive_keystream(key, nonce, len(raw_bytes))
+            body = bytes(b ^ k for b, k in zip(raw_bytes, keystream))
+            mac = hmac.new(key, b"v2" + salt + nonce + body, hashlib.sha256).digest()
+            ciphertext = body + mac
+            version = 2
 
         payload = {
-            "v": 1,
+            "v": version,
             "salt": base64.b64encode(salt).decode("ascii"),
             "nonce": base64.b64encode(nonce).decode("ascii"),
             "cipher": base64.b64encode(ciphertext).decode("ascii"),
@@ -78,6 +89,7 @@ class CredentialVault:
         try:
             raw_json = base64.b64decode(encrypted_envelope.encode("ascii")).decode("utf-8")
             payload = json.loads(raw_json)
+            version = payload.get("v", 1)
             salt = base64.b64decode(payload["salt"])
             nonce = base64.b64decode(payload["nonce"])
             ciphertext = base64.b64decode(payload["cipher"])
@@ -86,7 +98,7 @@ class CredentialVault:
 
         key = cls.derive_key(passphrase, salt)
 
-        if HAS_CRYPTOGRAPHY and AESGCM is not None:
+        if HAS_CRYPTOGRAPHY and AESGCM is not None and version == 1:
             try:
                 aesgcm = AESGCM(key)
                 plaintext_bytes = aesgcm.decrypt(nonce, ciphertext, None)
@@ -95,30 +107,50 @@ class CredentialVault:
                 raise ValueError("Decryption failed: Incorrect passphrase or tampered ciphertext.")
         else:
             mac_len = 32
+            if len(ciphertext) < mac_len:
+                raise ValueError("Decryption failed: Truncated ciphertext.")
             actual_cipher = ciphertext[:-mac_len]
             expected_mac = ciphertext[-mac_len:]
-            actual_mac = hashlib.sha256(key + actual_cipher).digest()
-            if not hmac.compare_digest(actual_mac, expected_mac):
-                raise ValueError("Decryption failed: Tampered ciphertext or wrong passphrase.")
-            pad_key = hashlib.sha256(key + nonce).digest()
-            keystream = (pad_key * ((len(actual_cipher) // len(pad_key)) + 1))[:len(actual_cipher)]
-            plaintext_bytes = bytes([b ^ k for b, k in zip(actual_cipher, keystream)])
+            if version == 2:
+                actual_mac = hmac.new(key, b"v2" + salt + nonce + actual_cipher, hashlib.sha256).digest()
+                if not hmac.compare_digest(actual_mac, expected_mac):
+                    raise ValueError("Decryption failed: Tampered ciphertext or wrong passphrase.")
+                keystream = cls._derive_keystream(key, nonce, len(actual_cipher))
+            else:
+                actual_mac = hashlib.sha256(key + actual_cipher).digest()
+                if not hmac.compare_digest(actual_mac, expected_mac):
+                    raise ValueError("Decryption failed: Tampered ciphertext or wrong passphrase.")
+                pad_key = hashlib.sha256(key + nonce).digest()
+                keystream = (pad_key * ((len(actual_cipher) // len(pad_key)) + 1))[:len(actual_cipher)]
+            plaintext_bytes = bytes(b ^ k for b, k in zip(actual_cipher, keystream))
             return plaintext_bytes.decode("utf-8")
 
     @classmethod
     def save_vault(cls, secrets: Dict[str, str], passphrase: str, vault_path: str = DEFAULT_VAULT_PATH) -> None:
-        """Encrypts secrets dictionary and securely writes to vault file with restricted permissions."""
+        """Encrypts secrets dictionary and atomically writes to vault file with 0o600 permissions."""
         serialized = json.dumps(secrets)
         encrypted = cls.encrypt_data(serialized, passphrase)
-        
-        vault_dir = os.path.dirname(os.path.abspath(vault_path))
+
+        abs_path = os.path.abspath(vault_path)
+        vault_dir = os.path.dirname(abs_path)
         os.makedirs(vault_dir, exist_ok=True)
 
-        # Write with strict permissions (0o600: read/write owner only)
+        tmp_path = f"{abs_path}.tmp.{os.getpid()}"
         flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-        fd = os.open(vault_path, flags, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(encrypted)
+        fd = os.open(tmp_path, flags, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(encrypted)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, abs_path)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
 
     @classmethod
     def load_vault(cls, passphrase: str, vault_path: str = DEFAULT_VAULT_PATH) -> Dict[str, str]:

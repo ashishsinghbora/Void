@@ -17,6 +17,7 @@ import importlib.util
 from typing import Dict, List, Optional, Any, Callable
 
 from extensions.base import ExtensionPlugin
+from security.sanitizer import InputSanitizer, SecurityValidationError
 from tools.base import ToolStrategy
 from tools.registry import ToolRegistry, global_tool_registry
 
@@ -244,11 +245,28 @@ class ExtensionManager:
         return results
 
     def _verify_python_ast(self, code_str: str) -> bool:
-        """Performs static AST validation to ensure valid and parseable Python code."""
+        """Performs static AST validation rejecting syntax errors, missing classes, and unsafe calls."""
+        blocked_builtins = {"eval", "exec", "compile", "__import__"}
+        blocked_attrs = {("os", "system"), ("os", "popen")}
         try:
             tree = ast.parse(code_str)
-            # Ensure it contains at least one class definition
-            has_class = any(isinstance(node, ast.ClassDef) for node in ast.walk(tree))
+            has_class = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ClassDef):
+                    has_class = True
+                elif isinstance(node, ast.Call):
+                    if isinstance(node.func, ast.Name) and node.func.id in blocked_builtins:
+                        logger.error(f"AST verification blocked unsafe builtin call: {node.func.id}")
+                        return False
+                    if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                        if (node.func.value.id, node.func.attr) in blocked_attrs:
+                            logger.error(f"AST verification blocked unsafe call: {node.func.value.id}.{node.func.attr}")
+                            return False
+                        if node.func.value.id == "subprocess":
+                            for kw in node.keywords:
+                                if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                                    logger.error("AST verification blocked subprocess call with shell=True")
+                                    return False
             return has_class
         except SyntaxError as e:
             logger.error(f"AST verification failed: {e}")
@@ -264,8 +282,21 @@ class ExtensionManager:
         Securely downloads, verifies hash, parses AST, writes to ~/.void/extensions,
         and hot-loads the plugin into the active Void runtime.
         """
-        plugin_id = plugin_id.strip().lower()
-        target_file = os.path.join(self._custom_dir, f"{plugin_id}.py")
+        try:
+            plugin_id = InputSanitizer.validate_plugin_id(plugin_id)
+        except SecurityValidationError as e:
+            return {"success": False, "error": str(e)}
+
+        target_file = os.path.realpath(os.path.join(self._custom_dir, f"{plugin_id}.py"))
+        real_custom_dir = os.path.realpath(self._custom_dir)
+        if os.path.commonpath([target_file, real_custom_dir]) != real_custom_dir:
+            return {"success": False, "error": "Invalid plugin target path."}
+
+        if custom_url:
+            try:
+                custom_url = InputSanitizer.validate_url(custom_url)
+            except SecurityValidationError as e:
+                return {"success": False, "error": str(e)}
 
         code_to_write = ""
         expected_hash = expected_sha256
@@ -321,18 +352,21 @@ class ExtensionManager:
                 "error": "Plugin validation error: Code contains syntax errors or no class definitions.",
             }
 
-        # 3. Atomic write to ~/.void/extensions/<plugin_id>.py
-        tmp_path = target_file + ".tmp"
+        # 3. Atomic write with owner-only permissions (0600)
+        tmp_path = f"{target_file}.tmp.{os.getpid()}"
         try:
-            with open(tmp_path, "w", encoding="utf-8") as f:
+            fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(code_to_write)
-            if os.path.exists(target_file):
-                os.remove(target_file)
-            os.rename(tmp_path, target_file)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, target_file)
         except Exception as e:
             if os.path.exists(tmp_path):
-                try: os.remove(tmp_path)
-                except Exception: pass
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
             return {"success": False, "error": f"Failed to write plugin file: {e}"}
 
         # 4. Hot-load into runtime
@@ -356,10 +390,16 @@ class ExtensionManager:
 
     def uninstall_plugin(self, plugin_id: str) -> Dict[str, Any]:
         """Unregisters plugin from runtime and permanently removes the file."""
-        plugin_id = plugin_id.strip().lower()
+        try:
+            plugin_id = InputSanitizer.validate_plugin_id(plugin_id)
+        except SecurityValidationError as e:
+            return {"success": False, "error": str(e)}
         self.unregister_extension(plugin_id)
 
-        target_file = os.path.join(self._custom_dir, f"{plugin_id}.py")
+        target_file = os.path.realpath(os.path.join(self._custom_dir, f"{plugin_id}.py"))
+        real_custom_dir = os.path.realpath(self._custom_dir)
+        if os.path.commonpath([target_file, real_custom_dir]) != real_custom_dir:
+            return {"success": False, "error": "Invalid plugin target path."}
         if os.path.exists(target_file):
             try:
                 os.remove(target_file)

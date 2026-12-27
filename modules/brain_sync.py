@@ -125,8 +125,11 @@ class BrainSyncService:
         elif clean_input.isdigit():
             gid = -int(clean_input)
         elif "t.me/" in clean_input:
-            actual_title = f"Vault ({clean_input.split('/')[-1]})"
-            gid = -1001000000000
+            return {
+                "success": False,
+                "pending_invite_link": clean_input,
+                "error": "Invite link alone cannot resolve a numeric chat ID. Add the bot as Admin to the group and run /link_vault inside it.",
+            }
 
         if gid is None:
             return {"success": False, "error": "Invalid Telegram Group ID or invite link format."}
@@ -209,9 +212,15 @@ class BrainSyncService:
         })
 
     def save_cloud_document_to_local(self, filename: str, content_bytes: bytes, tag: str = "DOC") -> str:
-        """Saves a document or payload received from Telegram directly into local brain."""
-        target_dir = VAULT_DIR if tag in ("MEDIA", "SCREEN") else BRAIN_DIR
-        local_path = os.path.join(target_dir, filename)
+        """Saves a document or payload received from Telegram safely into local brain."""
+        safe_name = os.path.basename(str(filename or "").replace("\\", "/")).strip()
+        if not safe_name or safe_name in (".", "..") or "\x00" in safe_name:
+            raise ValueError(f"Unsafe cloud document filename: {filename!r}")
+        target_dir = os.path.realpath(self.vault_dir if tag in ("MEDIA", "SCREEN") else self.brain_dir)
+        os.makedirs(target_dir, exist_ok=True)
+        local_path = os.path.realpath(os.path.join(target_dir, safe_name))
+        if os.path.commonpath([local_path, target_dir]) != target_dir:
+            raise ValueError(f"Path traversal blocked for filename: {filename!r}")
 
         with open(local_path, "wb") as f:
             f.write(content_bytes)

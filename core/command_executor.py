@@ -68,11 +68,62 @@ class TermuxCommand(ICommand):
         )
 
 
+_SENSITIVE_ENV_KEYS = {
+    "TELEGRAM_TOKEN",
+    "TELEGRAM_BOT_TOKEN",
+    "BOT_TOKEN",
+    "TELEGRAM_PAYMENT_PROVIDER_TOKEN",
+    "VOID_VAULT_PASS",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+}
+
+
 class SecureCommandExecutor:
     """
     Handles secure execution of subprocesses with strict arg-vector enforcement,
-    zero-copy slicing, and low-memory generator streaming.
+    sanitized environments, zero-copy slicing, and low-memory generator streaming.
     """
+
+    @staticmethod
+    def build_sanitized_env() -> Dict[str, str]:
+        """Returns a copy of os.environ with sensitive secret variables stripped."""
+        return {
+            k: v for k, v in os.environ.items()
+            if k not in _SENSITIVE_ENV_KEYS
+            and not any(s in k.upper() for s in ("_TOKEN", "_SECRET", "_PASSWORD", "_API_KEY"))
+        }
+
+    @staticmethod
+    def run_bounded(
+        args: List[str],
+        timeout: int = 15,
+        max_output_bytes: int = 65536,
+        cwd: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Executes an arg-vector without a shell, enforcing sanitized env, timeout, and output cap."""
+        sanitized_args = InputSanitizer.validate_arg_vector(args)
+        sanitized_args[0] = SecureCommandExecutor.resolve_binary(sanitized_args[0])
+        proc = subprocess.run(  # nosec B603 - validated arg vector, shell=False, sanitized env
+            sanitized_args,
+            shell=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            cwd=cwd,
+            env=SecureCommandExecutor.build_sanitized_env(),
+        )
+        stdout = (proc.stdout or b"")[:max_output_bytes].decode("utf-8", errors="replace").strip()
+        stderr = (proc.stderr or b"")[:max_output_bytes].decode("utf-8", errors="replace").strip()
+        return {
+            "returncode": proc.returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+            "truncated": len(proc.stdout or b"") > max_output_bytes or len(proc.stderr or b"") > max_output_bytes,
+        }
 
     @staticmethod
     def resolve_binary(binary: str) -> str:
@@ -122,9 +173,11 @@ class SecureCommandExecutor:
             # Subprocess execution with strict vector arrays (NEVER shell=True)
             res = subprocess.run(
                 sanitized_args,
+                shell=False,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                env=SecureCommandExecutor.build_sanitized_env(),
             )
 
             if res.returncode != 0:

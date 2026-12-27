@@ -1,0 +1,84 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "index.html"
+      - ".nojekyll"
+      - "assets/**"
+      - "documentation/**"
+      - "security/**"
+      - "contributing/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Stage public static site (excludes Python runtime and Telegram Mini App)
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp index.html .nojekyll _site/
+          cp -r assets documentation security contributing _site/
+
+      - name: Validate HTML links and asset paths
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          root = os.path.abspath("_site")
+          attr_re = re.compile(r'(?:href|src)="([^"]+)"')
+          errors = []
+          for dirpath, _, files in os.walk(root):
+              for fname in files:
+                  if not fname.endswith(".html"):
+                      continue
+                  fpath = os.path.join(dirpath, fname)
+                  text = open(fpath, encoding="utf-8").read()
+                  for m in attr_re.finditer(text):
+                      ref = m.group(1).split("#")[0].split("?")[0]
+                      if not ref or ref.startswith(("http://", "https://", "mailto:", "tel:", "data:")):
+                          continue
+                      target = os.path.normpath(os.path.join(os.path.dirname(fpath), ref))
+                      if not os.path.exists(target):
+                          errors.append(f"{os.path.relpath(fpath, root)} -> missing {ref}")
+          if errors:
+              print("Broken local references found:")
+              for e in errors:
+                  print(" -", e)
+              sys.exit(1)
+          print("All local HTML links and asset paths verified.")
+          PY
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

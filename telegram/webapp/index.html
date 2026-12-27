@@ -220,6 +220,7 @@
     const tg = window.Telegram?.WebApp;
     let isTorchOn = false;
     let currentUserId = null;
+    let sessionToken = null;
 
     // Initialize Telegram WebApp
     if (tg) {
@@ -229,9 +230,24 @@
       if (tg.setBackgroundColor) tg.setBackgroundColor('#090b10');
     }
 
+    function authHeaders(extra = {}) {
+      const headers = { ...extra };
+      if (sessionToken) {
+        headers['Authorization'] = `Bearer ${sessionToken}`;
+      } else if (tg?.initData) {
+        headers['X-Telegram-Init-Data'] = tg.initData;
+      }
+      return headers;
+    }
+
     // Authenticate initData with Backend
     async function initAuth() {
       const initData = tg?.initData || "";
+      if (!initData) {
+        document.getElementById('node-id').innerText = 'AUTH REQUIRED (OPEN IN TELEGRAM)';
+        logOutput('Authentication required: open this Mini App inside Telegram.');
+        return false;
+      }
       try {
         const res = await fetch('/api/auth/validate', {
           method: 'POST',
@@ -239,22 +255,34 @@
           body: JSON.stringify({ init_data: initData })
         });
         const data = await res.json();
-        if (data.success && data.user) {
+        if (res.ok && data.success && data.user) {
           currentUserId = data.user.id;
+          sessionToken = data.session_token || null;
           document.getElementById('node-id').innerText = `USER: ${data.user.username || data.user.id}`;
           if (data.tier) {
             document.getElementById('tier-badge').innerText = data.tier;
           }
+          return true;
         }
+        document.getElementById('node-id').innerText = 'AUTH FAILED';
+        logOutput(`Auth failed: ${data.error || res.status}`);
+        return false;
       } catch (err) {
         console.warn("Mini App Auth:", err);
+        logOutput(`Auth error: ${err.message}`);
+        return false;
       }
     }
 
     // Fetch Live Telemetry
     async function fetchTelemetry() {
+      if (!sessionToken && !tg?.initData) return;
       try {
-        const res = await fetch('/api/telemetry');
+        const res = await fetch('/api/telemetry', { headers: authHeaders() });
+        if (res.status === 401) {
+          logOutput('Session expired. Reopen the Mini App inside Telegram.');
+          return;
+        }
         const data = await res.json();
         if (data.battery) {
           const pct = data.battery.percentage || 100;
@@ -277,6 +305,10 @@
 
     // Trigger Hardware Action
     async function triggerAction(action) {
+      if (!sessionToken && !tg?.initData) {
+        logOutput('Unauthorized: open this Mini App inside Telegram.');
+        return;
+      }
       logOutput(`Triggering ${action}...`);
       if (tg?.HapticFeedback) {
         tg.HapticFeedback.impactOccurred('medium');
@@ -288,11 +320,12 @@
         document.getElementById('torch-state').className = isTorchOn ? 'text-[9px] text-void-emerald font-mono mt-0.5' : 'text-[9px] text-gray-500 font-mono mt-0.5';
       }
 
+      const deviceId = document.getElementById('device-select')?.value || 'local';
       try {
         const res = await fetch('/api/actions', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: action, on: isTorchOn })
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ action: action, device_id: deviceId, on: isTorchOn })
         });
         const data = await res.json();
         logOutput(`Result: ${JSON.stringify(data.output || data.error || data)}`);
@@ -319,12 +352,16 @@
 
     async function buySubscription(tier) {
       closeSubscriptionModal();
+      if (!sessionToken && !tg?.initData) {
+        logOutput('Unauthorized: open this Mini App inside Telegram.');
+        return;
+      }
       logOutput(`Initiating payment invoice for ${tier}...`);
       try {
         const res = await fetch('/api/billing/create-invoice', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tier: tier, user_id: currentUserId })
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ tier: tier })
         });
         const data = await res.json();
         if (data.invoice_url && tg?.openInvoice) {
@@ -333,19 +370,21 @@
             fetchTelemetry();
           });
         } else {
-          logOutput(data.message || "Invoice requested. Check Telegram conversation.");
-          if (tg) tg.close();
+          logOutput(data.message || data.error || "Invoice requested. Check Telegram conversation.");
+          if (tg && res.ok) tg.close();
         }
       } catch (e) {
         logOutput(`Billing error: ${e.message}`);
       }
     }
 
-    // Auto-poll telemetry every 5 seconds
-    window.addEventListener('DOMContentLoaded', () => {
-      initAuth();
-      fetchTelemetry();
-      setInterval(fetchTelemetry, 5000);
+    // Auto-poll telemetry every 5 seconds after auth
+    window.addEventListener('DOMContentLoaded', async () => {
+      const authed = await initAuth();
+      if (authed) {
+        fetchTelemetry();
+        setInterval(fetchTelemetry, 5000);
+      }
     });
   </script>
 </body>

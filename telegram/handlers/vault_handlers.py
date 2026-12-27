@@ -247,7 +247,11 @@ def register_vault_handlers(bot: Any, controller: Any) -> None:
 
         lines = ["📁 *Recent Cloud Vault Files:*\n"]
         for r in records:
-            ts = r.created_at[:16].replace("T", " ")
+            ts = (
+                time.strftime("%Y-%m-%d %H:%M", time.localtime(r.created_at))
+                if isinstance(r.created_at, (int, float))
+                else str(r.created_at)[:16].replace("T", " ")
+            )
             mb = round(r.file_size / (1024 * 1024), 2)
             lines.append(f"• `#{r.id}` *{r.file_name}* ({mb} MB)")
             lines.append(f"  Category: `{r.category}` | Telegram Msg: `#{r.telegram_message_id}` | {ts}")
@@ -303,7 +307,11 @@ def register_vault_handlers(bot: Any, controller: Any) -> None:
             else:
                 lines = ["📂 *Vault File Explorer (Recent 8 Items):*\n"]
                 for r in records:
-                    ts = r.created_at[:16].replace("T", " ")
+                    ts = (
+                        time.strftime("%Y-%m-%d %H:%M", time.localtime(r.created_at))
+                        if isinstance(r.created_at, (int, float))
+                        else str(r.created_at)[:16].replace("T", " ")
+                    )
                     mb = round(r.file_size / (1024 * 1024), 2)
                     lines.append(f"• `#{r.id}` *{r.file_name}* ({mb} MB) [{r.category}]")
                     lines.append(f"  Telegram Msg: `#{r.telegram_message_id}` | `{ts}`")
@@ -331,7 +339,9 @@ def register_vault_handlers(bot: Any, controller: Any) -> None:
         content_types=["text", "new_chat_members"],
     )
     def handle_group_activity(message):
-        """Auto-detects groups where bot is added as admin to link as vault."""
+        """Auto-detects groups where an authorized admin adds the bot to link as vault."""
+        if not message.from_user or not controller._is_authorized(message.from_user.id):
+            return
         chat_id = message.chat.id
         chat_title = getattr(message.chat, "title", "Telegram Group")
 

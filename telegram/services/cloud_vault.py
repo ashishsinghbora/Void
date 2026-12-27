@@ -86,19 +86,25 @@ class CloudVaultService:
 
         os.environ["TELEGRAM_VAULT_GROUP_ID"] = str(chat_id)
 
-        # Update ~/.void/config.env
+        # Atomically update ~/.void/config.env with 0o600 permissions
         try:
-            os.makedirs(os.path.dirname(CONFIG_ENV_PATH), exist_ok=True)
+            abs_cfg = os.path.abspath(CONFIG_ENV_PATH)
+            os.makedirs(os.path.dirname(abs_cfg), exist_ok=True)
             existing_lines = []
-            if os.path.exists(CONFIG_ENV_PATH):
-                with open(CONFIG_ENV_PATH, "r", encoding="utf-8") as f:
+            if os.path.exists(abs_cfg):
+                with open(abs_cfg, "r", encoding="utf-8") as f:
                     for line in f:
                         if not line.startswith("TELEGRAM_VAULT_GROUP_ID"):
                             existing_lines.append(line.rstrip())
 
             existing_lines.append(f'TELEGRAM_VAULT_GROUP_ID="{chat_id}"')
-            with open(CONFIG_ENV_PATH, "w", encoding="utf-8") as f:
+            tmp_cfg = f"{abs_cfg}.tmp.{os.getpid()}"
+            fd = os.open(tmp_cfg, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write("\n".join(existing_lines) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_cfg, abs_cfg)
         except Exception as e:
             logger.warning(f"Could not update {CONFIG_ENV_PATH} with vault ID: {e}")
 

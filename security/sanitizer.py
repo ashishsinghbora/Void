@@ -19,9 +19,14 @@ class SecurityValidationError(ValueError):
 _PHONE_REGEX = re.compile(r"^\+?[0-9]{3,16}$")
 _URL_REGEX = re.compile(r"^https?://[a-zA-Z0-9\-_.]+(:\d+)?(/[a-zA-Z0-9\-._~:/?#\[\]@!$&'()*+,;%=]*)?$")
 _SAFE_FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9_\-.]{1,255}$")
+_PLUGIN_ID_REGEX = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,63}$")
 _APP_KEY_REGEX = re.compile(r"^[a-zA-Z0-9_\-./]+$")
 _ANSI_ESCAPE_REGEX = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 _CONTROL_CHARS_REGEX = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]")
+_SECRET_PATTERNS = [
+    re.compile(r"\b\d{6,}:[A-Za-z0-9_\-]{20,}\b"),  # Telegram bot tokens
+    re.compile(r"(?i)(password|passwd|secret|token|api[_-]?key|otp)\s*[:=]\s*['\"]?[^\s,'\"]+"),
+]
 
 _ALLOWED_AUDIO_STREAMS: Set[str] = {
     "alarm",
@@ -93,15 +98,16 @@ class InputSanitizer:
         if "\x00" in path:
             raise SecurityValidationError("File path contains illegal null bytes.")
 
-        # Canonicalize path
-        resolved = os.path.abspath(os.path.expanduser(path.strip()))
+        # Canonicalize path resolving symlinks to prevent traversal escapes
+        resolved = os.path.realpath(os.path.expanduser(path.strip()))
 
         # Verify not escaping through symlink or parent traversal
         permitted = False
         for root in _ALLOWED_PATH_ROOTS:
             try:
-                common = os.path.commonpath([resolved, os.path.abspath(root)])
-                if common == os.path.abspath(root):
+                real_root = os.path.realpath(root)
+                common = os.path.commonpath([resolved, real_root])
+                if common == real_root:
                     permitted = True
                     break
             except ValueError:
@@ -172,8 +178,30 @@ class InputSanitizer:
                 arg = str(arg)
             if "\x00" in arg:
                 raise SecurityValidationError(f"Command argument [{i}] contains forbidden null bytes.")
+            if i == 0 and not arg.strip():
+                raise SecurityValidationError("Command executable cannot be empty.")
             sanitized_vector.append(arg)
         return sanitized_vector
+
+    @staticmethod
+    def validate_plugin_id(plugin_id: str) -> str:
+        """Validates plugin identifiers strictly to prevent path traversal."""
+        clean = (plugin_id or "").strip().lower()
+        if not _PLUGIN_ID_REGEX.match(clean):
+            raise SecurityValidationError(
+                f"Invalid plugin ID '{plugin_id}'. Must match ^[a-z0-9][a-z0-9_-]{{0,63}}$."
+            )
+        return clean
+
+    @staticmethod
+    def redact_secrets(text: str) -> str:
+        """Redacts tokens, passwords, API keys, and OTP values from log strings."""
+        if not isinstance(text, str):
+            text = str(text)
+        redacted = text
+        for pat in _SECRET_PATTERNS:
+            redacted = pat.sub("[REDACTED]", redacted)
+        return redacted
 
     @staticmethod
     def escape_markdown(text: str) -> str:

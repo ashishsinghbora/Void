@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VOID — Versatile On-device Intelligent Daemon</title>
+  <meta name="description" content="Lightweight local agentic automation platform for Android (Termux) and Linux with terminal UI, 6-hub Telegram control plane, local model management, hardware bridges, and hardened security.">
+  <meta name="theme-color" content="#07070c">
+  <link rel="icon" type="image/svg+xml" href="./assets/images/void-icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./assets/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="./index.html" aria-label="VOID Home">
+        <img src="./assets/images/void-icon.svg" alt="" width="30" height="30">
+        <span>VOID</span>
+      </a>
+
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="./index.html" aria-current="page">Home</a></li>
+          <li><a href="#architecture">Architecture</a></li>
+          <li><a href="./documentation/index.html">Documentation</a></li>
+          <li><a href="./security/index.html">Security</a></li>
+          <li><a href="./contributing/index.html">Contributing</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm hide-mobile" href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="btn btn-primary btn-sm hide-mobile" href="#install">Install</a>
+        <button class="menu-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" data-menu-toggle>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="mobile-drawer" aria-label="Mobile navigation" data-mobile-drawer>
+    <a href="./index.html">Home</a>
+    <a href="#features">Features</a>
+    <a href="#architecture">Architecture</a>
+    <a href="./documentation/index.html">Documentation</a>
+    <a href="./security/index.html">Security</a>
+    <a href="./contributing/index.html">Contributing</a>
+    <a href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+  </nav>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <span class="eyebrow"><span class="eyebrow-dot"></span> Android / Termux &amp; Linux Edge Daemon</span>
+            <h1>Local agentic automation. <span class="gradient-text">Built for the edge.</span></h1>
+            <p class="hero-lead">
+              <strong>VOID</strong> (Versatile On-device Intelligent Daemon) connects natural-language routing,
+              Termux:API hardware bridges, optional small local models, encrypted credential storage,
+              and a 6-hub Telegram control center inside a lightweight Python runtime.
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary" href="#install">Install VOID</a>
+              <a class="btn btn-secondary" href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+              <a class="btn btn-secondary" href="./documentation/index.html">Read Docs</a>
+            </div>
+            <div class="install-bar">
+              <code id="hero-install-cmd">curl -sSL https://raw.githubusercontent.com/ashishsinghbora/Void/main/install.sh | bash</code>
+              <button class="copy-btn" type="button" data-copy-target="#hero-install-cmd">Copy</button>
+            </div>
+          </div>
+
+          <div class="hero-panel" aria-label="Example VOID terminal session">
+            <div class="terminal-header">
+              <span class="terminal-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span>bash — termux / linux</span>
+            </div>
+            <pre class="terminal-body"><span class="tok-prompt">$</span> <span class="tok-cmd">void setup-bot</span>
+<span class="tok-cmt"># Validates token via getMe &amp; writes ~/.void/config.env (0600)</span>
+<span class="tok-kw">[SUCCESS]</span> Admin ID whitelisted (fail-closed auth active)
+
+<span class="tok-prompt">$</span> <span class="tok-cmd">void models</span>
+<span class="tok-cmt"># Strict catalog cap: &lt;= 2000 MB per model</span>
+ • smollm-135m      SmolLM-135M-Instruct-Q4 (85.0MB)
+ • qwen-0.5b        Qwen2.5-0.5B-Instruct-Q4 (350.0MB)
+ • llama-3.2-1b     Llama-3.2-1B-Instruct-Q4 (850.0MB)
+
+<span class="tok-prompt">$</span> <span class="tok-cmd">void start-bg</span> <span class="tok-flag">--no-wake-lock</span>
+<span class="tok-kw">[SUCCESS]</span> Void daemon active (SQLite WAL | shell=False)
+
+<span class="tok-prompt">$</span> <span class="tok-cmd">void status</span>
+<span class="tok-cmt"># Displays PID, live RSS memory, and FastFetch telemetry</span></pre>
+          </div>
+        </div>
+
+        <!-- Live GitHub Stats Strip -->
+        <div class="stats-strip" aria-label="Live repository statistics">
+          <div class="stat-card">
+            <span class="stat-label">GitHub Stars</span>
+            <span class="stat-value" data-gh="stars">—</span>
+            <span class="stat-sub">ashishsinghbora/Void</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Forks</span>
+            <span class="stat-value" data-gh="forks">—</span>
+            <span class="stat-sub">Community mirrors</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Open Issues</span>
+            <span class="stat-value" data-gh="issues">—</span>
+            <span class="stat-sub">Tracked roadmap</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Latest Release</span>
+            <span class="stat-value" data-gh="release">—</span>
+            <span class="stat-sub" data-gh="release-sub">Checking GitHub API</span>
+          </div>
+        </div>
+        <p style="margin:10px 0 0; font-size:0.78rem; color:var(--text-dim); font-family:var(--font-mono);" data-gh-status>Fetching public repository telemetry from api.github.com…</p>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features" class="section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Core Capabilities</span>
+          <h2>Engineered for constrained devices and clear security boundaries</h2>
+          <p>Every subsystem maps directly to real modules in the repository—no bloated web frameworks in the daemon core, and graceful simulation on non-Termux Linux hosts.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card reveal">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            </div>
+            <h3>Mobile-Adaptive TUI &amp; CLI</h3>
+            <p>Launch <code class="inline">void</code> for a single-key mobile palette, FastFetch telemetry, persistent readline history, and direct slash commands.</p>
+            <div class="card-meta"><span class="badge badge-violet">termux_void.py</span><span class="badge">bin/void</span></div>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon cyan" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            </div>
+            <h3>6-Hub Telegram Control Plane</h3>
+            <p>Inline dashboards for Screen &amp; Touch, Vault &amp; Brain, Terminal &amp; SSH, Research &amp; YouTube, Apps &amp; Intents, and Security &amp; Interceptor.</p>
+            <div class="card-meta"><span class="badge badge-cyan">hub_handlers.py</span><span class="badge">pyTelegramBotAPI</span></div>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>Hardened Execution &amp; Vault</h3>
+            <p>Argument-vector execution (<code class="inline">shell=False</code>), sanitized subprocess envs, symlink-safe path checks, fail-closed auth, and AES-256-GCM vault storage.</p>
+            <div class="card-meta"><span class="badge badge-emerald">security/</span><span class="badge">command_executor.py</span></div>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon cyan" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/></svg>
+            </div>
+            <h3>Local Small-Model Manager</h3>
+            <p>RAM-aware wizard and catalog capped strictly at <code class="inline">2000 MB</code> per model with streaming downloads and optional SHA-256 checksum checks.</p>
+            <div class="card-meta"><span class="badge badge-violet">core/model_manager.py</span></div>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <h3>Dual Brain &amp; Cloud Vault</h3>
+            <p>SHA-256-tracked sync between <code class="inline">~/.void/brain/</code>, <code class="inline">~/.void/vault/</code>, and an authorized private Telegram group with hashtag indexing.</p>
+            <div class="card-meta"><span class="badge badge-cyan">brain_sync.py</span><span class="badge">cloud_vault.py</span></div>
+          </article>
+
+          <article class="card reveal">
+            <div class="card-icon cyan" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </div>
+            <h3>Zero-Default Plugin System</h3>
+            <p>Starts lean with zero pre-bundled extensions. Installs plugins on demand with ID validation, AST safety checks, and atomic <code class="inline">0600</code> writes.</p>
+            <div class="card-meta"><span class="badge badge-violet">extensions/manager.py</span></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Architecture -->
+    <section id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">System Architecture</span>
+          <h2>Inspect the actual runtime layers</h2>
+          <p>Select any component below to view its role and source modules. The public documentation website stays completely separate from the Telegram Mini App server.</p>
+        </div>
+
+        <div class="arch-layout">
+          <div class="arch-diagram" role="region" aria-label="Interactive architecture diagram">
+            <div>
+              <div class="arch-layer-label">Control Planes</div>
+              <div class="arch-row">
+                <button class="arch-node" type="button" data-arch-node="tui" aria-pressed="false">
+                  <strong>Mobile TUI &amp; CLI</strong>
+                  <span>termux_void.py / bin/void</span>
+                </button>
+                <button class="arch-node" type="button" data-arch-node="telegram" aria-pressed="false">
+                  <strong>Telegram Bot</strong>
+                  <span>6-hub inline controller</span>
+                </button>
+                <button class="arch-node" type="button" data-arch-node="tma" aria-pressed="false">
+                  <strong>Telegram Mini App</strong>
+                  <span>stdlib HTTP (loopback)</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="arch-layer-label">Core Runtime &amp; Security</div>
+              <div class="arch-row">
+                <button class="arch-node" type="button" data-arch-node="security" aria-pressed="false">
+                  <strong>Security Layer</strong>
+                  <span>sanitizer / vault / rate limit</span>
+                </button>
+                <button class="arch-node active" type="button" data-arch-node="agent" aria-pressed="true">
+                  <strong>ReAct Agent</strong>
+                  <span>agents/ + LRU cache</span>
+                </button>
+                <button class="arch-node" type="button" data-arch-node="executor" aria-pressed="false">
+                  <strong>Command Executor</strong>
+                  <span>shell=False arg vectors</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="arch-layer-label">Subsystems</div>
+              <div class="arch-row">
+                <button class="arch-node" type="button" data-arch-node="models" aria-pressed="false">
+                  <strong>Model Manager</strong>
+                  <span>&lt;= 2000 MB catalog</span>
+                </button>
+                <button class="arch-node" type="button" data-arch-node="extensions" aria-pressed="false">
+                  <strong>Extension Manager</strong>
+                  <span>zero-default + AST check</span>
+                </button>
+                <button class="arch-node" type="button" data-arch-node="daemons" aria-pressed="false">
+                  <strong>Background Daemons</strong>
+                  <span>asyncio + wake-lock</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div class="arch-layer-label">Integrations &amp; Persistence</div>
+              <div class="arch-row">
+                <button class="arch-node" type="button" data-arch-node="tools" aria-pressed="false">
+                  <strong>Hardware &amp; App Tools</strong>
+                  <span>tools/registry.py</span>
+                </button>
+                <button class="arch-node" type="button" data-arch-node="storage" aria-pressed="false">
+                  <strong>SQLite WAL DB</strong>
+                  <span>~/.void_agent.db</span>
+                </button>
+                <button class="arch-node" type="button" data-arch-node="vault" aria-pressed="false">
+                  <strong>Cloud Group Vault</strong>
+                  <span>bidirectional SHA-256 sync</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="arch-inspector" aria-live="polite">
+            <span class="badge badge-cyan" data-insp-badge>Core Runtime</span>
+            <h3 data-insp-title>ReAct Agent &amp; Router</h3>
+            <p data-insp-desc>Bounded reasoning-and-action loop with deterministic intent routing, LRU caching for repeated queries, and graceful fallback recovery when Android permissions are declined.</p>
+            <div class="arch-layer-label">Source Modules</div>
+            <ul class="arch-files" data-insp-files>
+              <li>agents/react_agent.py</li>
+              <li>agents/prompt_processor.py</li>
+              <li>core/agent_engine.py</li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Installation & CLI Examples -->
+    <section id="install" class="section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Quick Start</span>
+          <h2>Install on Android (Termux) or Linux</h2>
+          <p>Choose your platform below. Both Termux and Linux share the same Python core; missing Termux:API binaries automatically fall back to desktop simulation mode.</p>
+        </div>
+
+        <div data-tabs>
+          <div class="tabs" role="tablist" aria-label="Platform installation">
+            <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="termux">Android (Termux)</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="linux">Linux</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="cli">CLI Commands</button>
+          </div>
+
+          <div class="tab-panel active" role="tabpanel" data-tab-panel="termux">
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Install Termux + Termux:API from F-Droid, then run:</span>
+                <button class="copy-btn" type="button" data-copy-target="#code-termux">Copy</button>
+              </div>
+              <pre id="code-termux">curl -sSL https://raw.githubusercontent.com/ashishsinghbora/Void/main/install.sh | bash
+void setup-bot
+void start-bg --no-wake-lock</pre>
+            </div>
+            <div class="callout">
+              Install both <strong>Termux</strong> and <strong>Termux:API</strong> from F-Droid (avoid mixing Play Store builds) and open Termux:API once before running hardware commands.
+            </div>
+          </div>
+
+          <div class="tab-panel" role="tabpanel" data-tab-panel="linux">
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Linux manual setup (with virtual environment)</span>
+                <button class="copy-btn" type="button" data-copy-target="#code-linux">Copy</button>
+              </div>
+              <pre id="code-linux">git clone https://github.com/ashishsinghbora/Void.git
+cd Void
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+chmod +x bin/void
+./bin/void test</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" role="tabpanel" data-tab-panel="cli">
+            <div class="code-block">
+              <div class="code-block-header">
+                <span>Verified bin/void commands</span>
+                <button class="copy-btn" type="button" data-copy-target="#code-cli">Copy</button>
+              </div>
+              <pre id="code-cli">void                     # Interactive mobile-adaptive TUI
+void fastfetch           # ASCII/Unicode system telemetry
+void setup-bot           # Telegram Bot onboarding wizard
+void setup-model         # RAM-aware local LLM wizard
+void models              # List catalog &amp; installed weights
+void plugins search      # Browse community extension catalog
+void plugins install github_monitor
+void vault status        # Inspect paired Telegram Cloud Vault
+void permissions         # Review optional Android permissions
+void status              # Check running PID &amp; RSS memory</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Telegram 6-Hub Preview & Tech Stack -->
+    <section>
+      <div class="container">
+        <div class="grid-2" style="align-items:start; gap:30px;">
+          <div>
+            <span class="eyebrow">Telegram Interface</span>
+            <h2 style="margin:14px 0 12px; font-size:1.9rem; letter-spacing:-0.025em;">Permanent 6-Hub Control Center</h2>
+            <p style="color:var(--text-muted); margin:0 0 18px;">
+              Instead of flat command clutter, VOID groups Telegram controls into six inline hubs rendered by
+              <code class="inline">telegram/handlers/hub_handlers.py</code>. Extensions can attach buttons dynamically with
+              <code class="inline">register_hub_extension()</code>.
+            </p>
+            <div class="tg-mock" aria-label="Preview of the 6-hub Telegram inline keyboard">
+              <div class="tg-bubble">
+                <strong>VOID Edge Agent Root Control Center</strong><br>
+                <span style="color:var(--text-muted); font-size:0.82rem;">Select a control hub from the permanent dashboard:</span>
+              </div>
+              <div class="tg-grid">
+                <div class="tg-key">Screen &amp; Touch</div>
+                <div class="tg-key">Vault &amp; Brain</div>
+                <div class="tg-key">Terminal &amp; SSH</div>
+                <div class="tg-key">Research &amp; YouTube</div>
+                <div class="tg-key">Apps &amp; Intents</div>
+                <div class="tg-key">Security &amp; Interceptor</div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <span class="eyebrow">Technology Stack</span>
+            <h2 style="margin:14px 0 12px; font-size:1.9rem; letter-spacing:-0.025em;">Verified Dependencies</h2>
+            <p style="color:var(--text-muted); margin:0 0 18px;">Minimal runtime surface directly reflecting <code class="inline">requirements.txt</code> and platform modules.</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Layer</th><th>Technology</th><th>Role</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Runtime</td><td>Python &gt;= 3.10</td><td>Daemon, TUI, CLI, agent</td></tr>
+                  <tr><td>Bot Plane</td><td>pyTelegramBotAPI &gt;= 4.12</td><td>Polling &amp; inline keyboards</td></tr>
+                  <tr><td>HTTP</td><td>requests &gt;= 2.31</td><td>Setup, models, extensions</td></tr>
+                  <tr><td>Crypto</td><td>cryptography (optional)</td><td>AES-256-GCM vault accel.</td></tr>
+                  <tr><td>Storage</td><td>SQLite (WAL)</td><td>Logs, users, vault index</td></tr>
+                  <tr><td>Bridge</td><td>Termux:API (F-Droid)</td><td>Android hardware actions</td></tr>
+                  <tr><td>Tests</td><td>pytest &gt;= 8.0</td><td>Unit &amp; regression suite</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card-meta" style="margin-top:16px;">
+              <span class="badge badge-cyan">Android (Termux)</span>
+              <span class="badge badge-violet">Linux (Desktop Simulator)</span>
+              <span class="badge">Zero daemon web framework</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Local Models -->
+    <section id="models" class="section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Local Model Management</span>
+          <h2>Edge-sized weights strictly under 2000 MB</h2>
+          <p><code class="inline">core/model_manager.py</code> detects host RAM and recommends models within <code class="inline">MAX_MODEL_SIZE_MB = 2000.0</code>. Run <code class="inline">void setup-model</code> to launch the interactive wizard.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Model ID</th><th>Name</th><th>Catalog Size</th><th>Min RAM</th><th>Tier</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code class="inline">needle-compact</code></td><td>Needle-Edge-Vector-Weights</td><td>28.5 MB</td><td>256 MB</td><td>Micro</td></tr>
+              <tr><td><code class="inline">smollm-135m</code></td><td>SmolLM-135M-Instruct-Q4</td><td>85.0 MB</td><td>512 MB</td><td>Ultra-Lean</td></tr>
+              <tr><td><code class="inline">qwen-0.5b</code></td><td>Qwen2.5-0.5B-Instruct-Q4</td><td>350.0 MB</td><td>1500 MB</td><td>Balanced Edge</td></tr>
+              <tr><td><code class="inline">llama-3.2-1b</code></td><td>Llama-3.2-1B-Instruct-Q4</td><td>850.0 MB</td><td>2500 MB</td><td>Performance 1B</td></tr>
+              <tr><td><code class="inline">smollm2-1.7b</code></td><td>SmolLM2-1.7B-Instruct-Q4</td><td>1050.0 MB</td><td>3500 MB</td><td>Advanced Edge</td></tr>
+              <tr><td><code class="inline">qwen2.5-1.5b</code></td><td>Qwen2.5-1.5B-Instruct-Q4</td><td>1150.0 MB</td><td>4000 MB</td><td>Advanced Reasoning</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout warn">
+          Pinned SHA-256 verification checksums for all catalog models are tracked in
+          <a href="https://github.com/ashishsinghbora/Void/issues/8" target="_blank" rel="noopener noreferrer">Issue #8</a>.
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Roadmap -->
+    <section id="security">
+      <div class="container">
+        <div class="grid-2" style="gap:28px; align-items:start;">
+          <div class="card">
+            <span class="badge badge-emerald">Security &amp; Privacy</span>
+            <h3 style="margin-top:12px; font-size:1.35rem;">Defense-in-depth defaults</h3>
+            <p style="margin-bottom:14px;">All Android permissions are optional and reported transparently via <code class="inline">void permissions</code>. Recent hardening fixes include:</p>
+            <ul style="margin:0; padding-left:18px; color:var(--text-muted); font-size:0.92rem; display:flex; flex-direction:column; gap:6px;">
+              <li>Consolidated <code class="inline">/sh</code> onto <code class="inline">SecureCommandExecutor.run_bounded()</code> (<code class="inline">shell=False</code>, sanitized env, timeouts).</li>
+              <li>Removed the Telegram Mini App privileged <code class="inline">dev_mode</code> fallback and enforced session auth + origin-restricted CORS.</li>
+              <li>Fail-closed Telegram admin authorization (no automatic first-caller admin takeover).</li>
+              <li>Symlink-safe <code class="inline">os.path.realpath()</code> checks, plugin ID validation, AST screening, and atomic <code class="inline">0600</code> config/vault writes.</li>
+            </ul>
+            <p style="margin-top:16px;"><a href="./security/index.html">Explore full security architecture &rarr;</a></p>
+          </div>
+
+          <div class="card">
+            <span class="badge badge-violet">Development Roadmap</span>
+            <h3 style="margin-top:12px; font-size:1.35rem;">Tracked on GitHub Issues</h3>
+            <ul style="margin:0; padding-left:18px; color:var(--text-muted); font-size:0.92rem; display:flex; flex-direction:column; gap:6px;">
+              <li><a href="https://github.com/ashishsinghbora/Void/issues/3" target="_blank" rel="noopener noreferrer">#3</a> Confirmation workflow for destructive commands</li>
+              <li><a href="https://github.com/ashishsinghbora/Void/issues/4" target="_blank" rel="noopener noreferrer">#4</a> Role-based access control (RBAC) for Telegram users</li>
+              <li><a href="https://github.com/ashishsinghbora/Void/issues/5" target="_blank" rel="noopener noreferrer">#5</a> Global log redaction filter for secrets</li>
+              <li><a href="https://github.com/ashishsinghbora/Void/issues/6" target="_blank" rel="noopener noreferrer">#6</a> Session revocation &amp; device session management</li>
+              <li><a href="https://github.com/ashishsinghbora/Void/issues/8" target="_blank" rel="noopener noreferrer">#8</a> Model file integrity verification (SHA-256)</li>
+              <li><a href="https://github.com/ashishsinghbora/Void/issues/9" target="_blank" rel="noopener noreferrer">#9</a> Capability-based permissions for extensions</li>
+              <li><a href="https://github.com/ashishsinghbora/Void/issues/11" target="_blank" rel="noopener noreferrer">#11</a>–<a href="https://github.com/ashishsinghbora/Void/issues/14" target="_blank" rel="noopener noreferrer">#14</a> Leak detection, 24h benchmark, DB migrations &amp; sync conflict resolution</li>
+            </ul>
+            <p style="margin-top:16px;"><a href="./contributing/index.html">Contribute to the roadmap &rarr;</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live GitHub Activity -->
+    <section class="section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">Repository Activity</span>
+          <h2>Recent commits &amp; contributors</h2>
+          <p>Loaded client-side from the public GitHub REST API with local caching and graceful offline fallback.</p>
+        </div>
+
+        <div class="grid-2" style="gap:24px; align-items:start;">
+          <div>
+            <h3 style="margin:0 0 12px; font-size:1.05rem;">Recent Commits</h3>
+            <ul class="commit-list" data-gh-commits>
+              <li class="commit-item">
+                <div>
+                  <div class="commit-msg">View latest commit history on GitHub</div>
+                  <div class="commit-meta">Fallback shown until api.github.com responds</div>
+                </div>
+                <a class="badge badge-cyan" href="https://github.com/ashishsinghbora/Void/commits/main" target="_blank" rel="noopener noreferrer">Open</a>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h3 style="margin:0 0 12px; font-size:1.05rem;">Contributors</h3>
+            <div class="contrib-row" data-gh-contributors>
+              <a class="contrib-pill" href="https://github.com/ashishsinghbora" target="_blank" rel="noopener noreferrer">
+                <span>ashishsinghbora</span>
+              </a>
+            </div>
+            <div class="card" style="margin-top:20px;">
+              <h3>Help build VOID</h3>
+              <p style="margin-bottom:14px;">Fork the repo, branch off <code class="inline">main</code>, run <code class="inline">pytest</code>, and open a focused pull request.</p>
+              <div style="display:flex; flex-wrap:wrap; gap:10px;">
+                <a class="btn btn-primary btn-sm" href="./contributing/index.html">Contributing Guide</a>
+                <a class="btn btn-secondary btn-sm" href="https://github.com/ashishsinghbora/Void/issues" target="_blank" rel="noopener noreferrer">Browse Issues</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <a class="brand" href="./index.html" style="margin-bottom:10px;">
+            <img src="./assets/images/void-icon.svg" alt="" width="26" height="26">
+            <span>VOID</span>
+          </a>
+          <p style="margin:8px 0 0; font-size:0.88rem; color:var(--text-muted); max-width:34ch;">
+            Versatile On-device Intelligent Daemon — terminal- and Telegram-native local automation for Android (Termux) and Linux.
+          </p>
+        </div>
+        <div class="footer-col">
+          <h4>Documentation</h4>
+          <ul>
+            <li><a href="./documentation/index.html#getting-started">Getting Started</a></li>
+            <li><a href="./documentation/index.html#termux">Termux Setup</a></li>
+            <li><a href="./documentation/index.html#cli">CLI Commands</a></li>
+            <li><a href="./documentation/index.html#extensions">Extensions</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Project</h4>
+          <ul>
+            <li><a href="./security/index.html">Security</a></li>
+            <li><a href="./contributing/index.html">Contributing</a></li>
+            <li><a href="https://github.com/ashishsinghbora/Void/issues" target="_blank" rel="noopener noreferrer">Issues &amp; Roadmap</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Links</h4>
+          <ul>
+            <li><a href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
+            <li><a href="https://github.com/ashishsinghbora/Void/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a></li>
+            <li><a href="https://f-droid.org/packages/com.termux.api/" target="_blank" rel="noopener noreferrer">Termux:API (F-Droid)</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>Maintained by <a href="https://github.com/ashishsinghbora" target="_blank" rel="noopener noreferrer">Ashish Singh Bora</a>.</span>
+        <span>License status: confirm root <code class="inline">LICENSE</code> file in repository.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./assets/js/main.js" defer></script>
+  <script src="./assets/js/github.js" defer></script>
+  <script src="./assets/js/animations.js" defer></script>
+</body>
+</html>

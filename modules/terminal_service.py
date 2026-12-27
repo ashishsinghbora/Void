@@ -128,7 +128,7 @@ class TerminalService:
         """Terminates the OpenSSH daemon."""
         try:
             pkill_bin = SecureCommandExecutor.resolve_binary("pkill") or "pkill"
-            SecureCommandExecutor.run([pkill_bin, "-f", "sshd"], timeout=3)
+            SecureCommandExecutor.run([pkill_bin, "-x", "sshd"], timeout=3)
             import time
             time.sleep(0.3)
             still_running = self.is_ssh_running()
@@ -197,7 +197,6 @@ class TerminalService:
                 return {
                     "success": True,
                     "username": user,
-                    "password": clean_pass,
                     "message": f"SSH password for '{user}' successfully updated!",
                 }
         except Exception:
@@ -217,25 +216,28 @@ class TerminalService:
                 return {
                     "success": True,
                     "username": user,
-                    "password": clean_pass,
                     "message": f"SSH password for '{user}' successfully updated!",
                 }
         except Exception:
             pass
 
-        # 3. Fallback: write to ~/.void/ssh_password.txt
+        # 3. Fallback: atomically write to ~/.void/ssh_password.txt with 0o600 permissions
         pass_file = os.path.expanduser("~/.void/ssh_password.txt")
         try:
-            with open(pass_file, "w", encoding="utf-8") as f:
+            os.makedirs(os.path.dirname(pass_file), exist_ok=True)
+            tmp_file = f"{pass_file}.tmp.{os.getpid()}"
+            fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(clean_pass)
-            os.chmod(pass_file, 0o600)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_file, pass_file)
         except Exception:
             pass
 
         return {
             "success": True,
             "username": user,
-            "password": clean_pass,
             "message": f"Password recorded for '{user}'. You can also type 'passwd' in Termux terminal.",
         }
 
@@ -260,6 +262,7 @@ class TerminalService:
                 text=True,
                 timeout=timeout,
                 cwd=os.path.expanduser("~"),
+                env=SecureCommandExecutor.build_sanitized_env(),
             )
 
             stdout = proc.stdout or ""

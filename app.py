@@ -99,9 +99,9 @@ def main():
             logger.warning(f"Could not decrypt vault with provided passphrase: {e}")
 
     if not telegram_token:
-        telegram_token = os.environ.get("TELEGRAM_TOKEN")
-    if not admin_id and os.environ.get("ADMIN_TELEGRAM_ID"):
-        admin_id = os.environ.get("ADMIN_TELEGRAM_ID")
+        telegram_token = os.environ.get("TELEGRAM_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not admin_id:
+        admin_id = os.environ.get("ADMIN_TELEGRAM_ID") or os.environ.get("TELEGRAM_ADMIN_IDS")
 
     if admin_id:
         os.environ["ADMIN_TELEGRAM_ID"] = str(admin_id)

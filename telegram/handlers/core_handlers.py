@@ -104,31 +104,6 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
         )
         safe_reply(bot, message, text, reply_markup=controller.get_main_keyboard(), parse_mode="Markdown")
 
-    @bot.message_handler(commands=["sh", "bash"])
-    def handle_bash_command(message):
-        user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
-            return
-        parts = message.text.strip().split(maxsplit=1)
-        if len(parts) < 2:
-            safe_reply(bot, message, "💻 *Usage:* `/sh <command>`\nExample: `/sh uname -a` or `/sh free -m`", parse_mode="Markdown")
-            return
-        cmd = parts[1].strip()
-        from modules.terminal_service import global_terminal_service
-        res = global_terminal_service.execute_bash(cmd)
-        out_text = res.get("output", "")
-        if len(out_text) > 3500:
-            out_text = out_text[:3500] + "\n... [output truncated]"
-        if not out_text.strip():
-            out_text = "(command produced no output)"
-        status_icon = "✅" if res.get("returncode", 0) == 0 else "❌"
-        safe_reply(
-            bot,
-            message,
-            f"{status_icon} *Command:* `{cmd}`\n*Exit Code:* `{res.get('returncode', 0)}`\n```bash\n{out_text}\n```",
-            parse_mode="Markdown",
-        )
-
     @bot.message_handler(commands=["ssh"])
     def handle_ssh_command(message):
         user_id = message.from_user.id
@@ -249,13 +224,13 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
             except Exception:
                 pass
         icon = "✅" if res.get("success") else "❌"
-        output = res.get("output") or res.get("error") or "(No output)"
+        output = (res.get("output") or res.get("error") or "(No output)").replace("```", "'''")
         if len(output) > 3500:
             output = output[:3500] + "\n... [truncated]"
         safe_reply(
             bot,
             message,
-            f"{icon} *Script Run:* `{script_name}`\n*Exit Code:* `{res.get('returncode', 0)}`\n```\n{output}\n```",
+            f"{icon} *Script Run:* `{script_name.replace('`', '')}`\n*Exit Code:* `{res.get('returncode', 0)}`\n```\n{output}\n```",
             parse_mode="Markdown",
         )
 
