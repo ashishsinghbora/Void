@@ -47,6 +47,18 @@
     });
   }
 
+  function safeHttpsUrl(candidate, fallback) {
+    try {
+      const parsed = new URL(candidate || fallback);
+      if (parsed.protocol === "https:" && parsed.hostname === "github.com") {
+        return parsed.toString();
+      }
+    } catch (_e) {
+      // fall through
+    }
+    return fallback;
+  }
+
   function formatRelativeDate(iso) {
     try {
       const d = new Date(iso);
@@ -93,7 +105,7 @@
         left.appendChild(metaEl);
 
         const link = document.createElement("a");
-        link.href = c.html_url || `https://github.com/${REPO}/commits/main`;
+        link.setAttribute("href", safeHttpsUrl(c.html_url, `https://github.com/${REPO}/commits/main`));
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         link.className = "badge badge-cyan";
@@ -111,7 +123,7 @@
       data.contributors.slice(0, 8).forEach((u) => {
         const a = document.createElement("a");
         a.className = "contrib-pill";
-        a.href = u.html_url || `https://github.com/${REPO}/graphs/contributors`;
+        a.setAttribute("href", safeHttpsUrl(u.html_url, `https://github.com/${REPO}/graphs/contributors`));
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         if (u.avatar_url) {

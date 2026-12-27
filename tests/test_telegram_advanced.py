@@ -321,8 +321,7 @@ def _make_signed_init_data(user_id: int = 987654321, username: str = "alice_edge
 
 
 def test_miniapp_server_routes():
-    import urllib.request
-    import urllib.error
+    import http.client
     import socket
 
     # Find free port
@@ -334,68 +333,64 @@ def test_miniapp_server_routes():
     server.start()
     time.sleep(0.3)
 
+    def _req(method: str, path: str, body: bytes = None, headers: dict = None):
+        conn = http.client.HTTPConnection("127.0.0.1", free_port, timeout=2.0)
+        try:
+            conn.request(method, path, body=body, headers=headers or {})
+            resp = conn.getresponse()
+            return resp.status, dict(resp.getheaders()), resp.read()
+        finally:
+            conn.close()
+
     try:
         # GET /health (public)
-        url_health = f"http://127.0.0.1:{free_port}/health"
-        with urllib.request.urlopen(url_health, timeout=2.0) as resp:
-            data = json.loads(resp.read().decode())
-            assert data["status"] == "healthy"
+        status, _, raw = _req("GET", "/health")
+        assert status == 200
+        assert json.loads(raw.decode())["status"] == "healthy"
 
         # GET / (public shell)
-        url_index = f"http://127.0.0.1:{free_port}/"
-        with urllib.request.urlopen(url_index, timeout=2.0) as resp:
-            html = resp.read().decode()
-            assert "Void Edge Orchestrator" in html
+        status, _, raw = _req("GET", "/")
+        assert status == 200
+        assert "Void Edge Orchestrator" in raw.decode()
 
         # Unauthenticated /api/telemetry must be rejected (401)
-        url_telem = f"http://127.0.0.1:{free_port}/api/telemetry"
-        with pytest.raises(urllib.error.HTTPError) as exc_info:
-            urllib.request.urlopen(url_telem, timeout=2.0)
-        assert exc_info.value.code == 401
+        status, _, _ = _req("GET", "/api/telemetry")
+        assert status == 401
 
         # Empty init_data on /api/auth/validate must NOT grant dev_mode PRO access
-        auth_req = urllib.request.Request(
-            f"http://127.0.0.1:{free_port}/api/auth/validate",
-            data=json.dumps({"init_data": ""}).encode("utf-8"),
+        status, _, _ = _req(
+            "POST",
+            "/api/auth/validate",
+            body=json.dumps({"init_data": ""}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
-            method="POST",
         )
-        with pytest.raises(urllib.error.HTTPError) as exc_info:
-            urllib.request.urlopen(auth_req, timeout=2.0)
-        assert exc_info.value.code == 401
+        assert status == 401
 
         # Valid signed init_data exchanges for a session token
         signed_init = _make_signed_init_data()
-        valid_auth_req = urllib.request.Request(
-            f"http://127.0.0.1:{free_port}/api/auth/validate",
-            data=json.dumps({"init_data": signed_init}).encode("utf-8"),
+        status, _, raw = _req(
+            "POST",
+            "/api/auth/validate",
+            body=json.dumps({"init_data": signed_init}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
-            method="POST",
         )
-        with urllib.request.urlopen(valid_auth_req, timeout=2.0) as resp:
-            auth_data = json.loads(resp.read().decode())
-            assert auth_data["success"] is True
-            assert "session_token" in auth_data
-            token = auth_data["session_token"]
+        assert status == 200
+        auth_data = json.loads(raw.decode())
+        assert auth_data["success"] is True
+        assert "session_token" in auth_data
+        token = auth_data["session_token"]
 
         # Authenticated GET /api/telemetry succeeds
-        telem_req = urllib.request.Request(
-            url_telem,
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        with urllib.request.urlopen(telem_req, timeout=2.0) as resp:
-            data = json.loads(resp.read().decode())
-            assert "memory" in data
-            assert "battery" in data
+        status, _, raw = _req("GET", "/api/telemetry", headers={"Authorization": f"Bearer {token}"})
+        assert status == 200
+        data = json.loads(raw.decode())
+        assert "memory" in data
+        assert "battery" in data
 
         # Untrusted Origin does not receive wildcard CORS header
-        cors_req = urllib.request.Request(
-            url_health,
-            headers={"Origin": "https://evil.example"},
-        )
-        with urllib.request.urlopen(cors_req, timeout=2.0) as resp:
-            assert resp.headers.get("Access-Control-Allow-Origin") != "*"
-            assert resp.headers.get("Access-Control-Allow-Origin") is None
+        status, hdrs, _ = _req("GET", "/health", headers={"Origin": "https://evil.example"})
+        assert status == 200
+        assert hdrs.get("Access-Control-Allow-Origin") is None
 
     finally:
         server.stop()

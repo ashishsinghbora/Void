@@ -107,7 +107,7 @@ class SecureCommandExecutor:
         """Executes an arg-vector without a shell, enforcing sanitized env, timeout, and output cap."""
         sanitized_args = InputSanitizer.validate_arg_vector(args)
         sanitized_args[0] = SecureCommandExecutor.resolve_binary(sanitized_args[0])
-        proc = subprocess.run(
+        proc = subprocess.run(  # nosec B603 - validated arg vector, shell=False, sanitized env
             sanitized_args,
             shell=False,
             stdout=subprocess.PIPE,

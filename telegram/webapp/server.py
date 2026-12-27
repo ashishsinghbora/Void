@@ -321,12 +321,12 @@ class MiniAppServer:
         self,
         host: str = "127.0.0.1",
         port: int = 8080,
-        bot_token: str = "",
+        bot_token: Optional[str] = None,
         allowed_origins: Optional[Set[str]] = None,
     ):
         self.host = host
         self.port = port
-        self.bot_token = bot_token
+        self.bot_token = bot_token or ""
         env_origins = {
             o.strip() for o in os.environ.get("VOID_ALLOWED_ORIGINS", "").split(",") if o.strip()
         }

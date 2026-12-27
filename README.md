@@ -8,7 +8,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](requirements.txt)
 [![Platform](https://img.shields.io/badge/Platform-Android%20(Termux)%20%7C%20Linux-06b6d4?style=flat-square)](https://termux.dev)
-[![Control](https://img.shields.io/badge/Control-6--Hub%20Telegram%20UI%20%2B%20TUI-8b5cf6?style=flat-square)](#telegram-control-center-6-hub-ui)
+[![Control](https://img.shields.io/badge/Control-6--Hub%20Telegram%20UI%20%2B%20TUI-8b5cf6?style=flat-square)](#6-hub-inline-control-center)
 [![RAM Ceiling](https://img.shields.io/badge/Model%20Cap-%E2%89%A4%202000%20MB-10b981?style=flat-square)](#local-model-management)
 
 [Overview](#overview) • [Features](#features) • [Architecture](#architecture) • [Installation](#termux-installation) • [Telegram Setup](#telegram-bot-setup) • [CLI & TUI](#terminal-interface--cli-commands) • [Local Models](#local-model-management) • [Security](#security-architecture) • [Docs Website](https://ashishsinghbora.github.io/Void/)
