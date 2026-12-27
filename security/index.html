@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Security Architecture — VOID</title>
+  <meta name="description" content="Security model, verified hardening controls, and open security roadmap items for VOID.">
+  <meta name="theme-color" content="#07070c">
+  <link rel="icon" type="image/svg+xml" href="../assets/images/void-icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../index.html"><img src="../assets/images/void-icon.svg" alt="" width="30" height="30"><span>VOID</span></a>
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="../index.html">Home</a></li>
+          <li><a href="../documentation/index.html">Documentation</a></li>
+          <li><a href="./index.html" aria-current="page">Security</a></li>
+          <li><a href="../contributing/index.html">Contributing</a></li>
+        </ul>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm hide-mobile" href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button class="menu-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" data-menu-toggle>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="mobile-drawer" aria-label="Mobile navigation" data-mobile-drawer>
+    <a href="../index.html">Home</a>
+    <a href="../documentation/index.html">Documentation</a>
+    <a href="./index.html">Security</a>
+    <a href="../contributing/index.html">Contributing</a>
+  </nav>
+
+  <main id="main" class="container" style="padding:48px 24px 80px;">
+    <span class="eyebrow">Security Architecture</span>
+    <h1 style="margin:14px 0 12px; font-size:clamp(2rem,4vw,3rem); letter-spacing:-0.03em;">Honest, verifiable edge security</h1>
+    <p style="margin:0 0 36px; color:var(--text-muted); max-width:68ch;">VOID runs with Termux user privileges and exposes remote automation over Telegram. Below are the enforced controls in the current codebase and the open hardening items still tracked publicly on GitHub Issues.</p>
+
+    <div class="grid-2" style="gap:18px; margin-bottom:28px;">
+      <article class="card">
+        <span class="badge badge-emerald">Implemented</span>
+        <h3 style="margin-top:10px;">Bounded Command Execution</h3>
+        <p><code class="inline">SecureCommandExecutor.run_bounded()</code> enforces <code class="inline">shell=False</code>, null-byte/empty-binary validation, sanitized environments (tokens/API keys/secrets stripped), execution timeouts, and bounded output sizes. The duplicate <code class="inline">/sh</code> handler in <code class="inline">core_handlers.py</code> was removed so every Telegram shell command shares one boundary.</p>
+      </article>
+      <article class="card">
+        <span class="badge badge-emerald">Implemented</span>
+        <h3 style="margin-top:10px;">Telegram Mini App Authentication</h3>
+        <p>The privileged <code class="inline">dev_mode</code> fallback in <code class="inline">telegram/webapp/server.py</code> has been removed. All sensitive endpoints require a valid Bearer session token issued after HMAC-SHA256 <code class="inline">initData</code> verification (with future-timestamp rejection), derive <code class="inline">user_id</code> server-side, restrict CORS to trusted origins, cap request bodies at 64 KB, and bind to <code class="inline">127.0.0.1</code> by default.</p>
+      </article>
+      <article class="card">
+        <span class="badge badge-emerald">Implemented</span>
+        <h3 style="margin-top:10px;">Fail-Closed Bot Auth &amp; Vault Safety</h3>
+        <p>Unconfigured bots reject callers rather than auto-whitelisting the first sender. Group Cloud Vault auto-binding requires an authorized admin. <code class="inline">config.env</code> and vault files are written atomically with <code class="inline">0600</code> permissions.</p>
+      </article>
+      <article class="card">
+        <span class="badge badge-emerald">Implemented</span>
+        <h3 style="margin-top:10px;">Path, URL &amp; Plugin Guards</h3>
+        <p><code class="inline">InputSanitizer.validate_file_path()</code> resolves symlinks via <code class="inline">os.path.realpath()</code>. Cloud sync strips path traversal segments, price scraping validates <code class="inline">http</code>/<code class="inline">https</code> URLs, and <code class="inline">ExtensionManager</code> validates plugin IDs plus runs static AST checks.</p>
+      </article>
+    </div>
+
+    <div class="doc-section">
+      <h2>Open Hardening Roadmap</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Issue</th><th>Area</th><th>Scope</th></tr></thead>
+          <tbody>
+            <tr><td><a href="https://github.com/ashishsinghbora/Void/issues/3" target="_blank" rel="noopener noreferrer">#3</a></td><td>Shell safety</td><td>Confirmation workflow for destructive commands</td></tr>
+            <tr><td><a href="https://github.com/ashishsinghbora/Void/issues/4" target="_blank" rel="noopener noreferrer">#4</a></td><td>Authorization</td><td>Full role-based access control (RBAC) across Telegram handlers</td></tr>
+            <tr><td><a href="https://github.com/ashishsinghbora/Void/issues/5" target="_blank" rel="noopener noreferrer">#5</a></td><td>Logging</td><td>Global secret/credential log redaction filter</td></tr>
+            <tr><td><a href="https://github.com/ashishsinghbora/Void/issues/6" target="_blank" rel="noopener noreferrer">#6</a></td><td>Sessions</td><td>Persistent session revocation &amp; device session management</td></tr>
+            <tr><td><a href="https://github.com/ashishsinghbora/Void/issues/7" target="_blank" rel="noopener noreferrer">#7</a></td><td>Testing</td><td>Expanded Telegram authentication regression suite</td></tr>
+            <tr><td><a href="https://github.com/ashishsinghbora/Void/issues/8" target="_blank" rel="noopener noreferrer">#8</a></td><td>Supply chain</td><td>Pinned SHA-256 checksums for all catalog local models</td></tr>
+            <tr><td><a href="https://github.com/ashishsinghbora/Void/issues/9" target="_blank" rel="noopener noreferrer">#9</a></td><td>Plugins</td><td>Capability-based runtime permissions for extensions</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>Reporting vulnerabilities:</strong> Please open a private report or contact the maintainer through <a href="https://github.com/ashishsinghbora/Void/security" target="_blank" rel="noopener noreferrer">GitHub Security</a> before disclosing sensitive exploit details publicly. Never paste real Telegram bot tokens or vault passphrases into issues.
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom" style="border-top:0; padding-top:0;">
+        <span>VOID Security — <a href="../index.html">Home</a> • <a href="../documentation/index.html">Docs</a> • <a href="../contributing/index.html">Contributing</a></span>
+        <a href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">ashishsinghbora/Void</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/js/main.js" defer></script>
+</body>
+</html>

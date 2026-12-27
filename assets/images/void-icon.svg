@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="VOID icon">
+  <defs>
+    <linearGradient id="vgrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8b5cf6"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#09090f"/>
+  <polygon points="32,6 54,19 54,45 32,58 10,45 10,19" fill="#10101d" stroke="url(#vgrad)" stroke-width="2.5"/>
+  <path d="M21 23 L32 45 L43 23" fill="none" stroke="url(#vgrad)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="17" r="2.5" fill="#22d3ee"/>
+</svg>

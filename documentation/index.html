@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentation — VOID</title>
+  <meta name="description" content="Verified installation, configuration, CLI, Telegram bot, local model, hardware integration, extension, and troubleshooting documentation for VOID.">
+  <meta name="theme-color" content="#07070c">
+  <link rel="icon" type="image/svg+xml" href="../assets/images/void-icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../index.html"><img src="../assets/images/void-icon.svg" alt="" width="30" height="30"><span>VOID</span></a>
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="../index.html">Home</a></li>
+          <li><a href="./index.html" aria-current="page">Documentation</a></li>
+          <li><a href="../security/index.html">Security</a></li>
+          <li><a href="../contributing/index.html">Contributing</a></li>
+        </ul>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm hide-mobile" href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button class="menu-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" data-menu-toggle>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="mobile-drawer" aria-label="Mobile navigation" data-mobile-drawer>
+    <a href="../index.html">Home</a>
+    <a href="./index.html">Documentation</a>
+    <a href="../security/index.html">Security</a>
+    <a href="../contributing/index.html">Contributing</a>
+    <a href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+  </nav>
+
+  <main id="main" class="container">
+    <div style="padding-top:44px;">
+      <span class="eyebrow">Documentation</span>
+      <h1 style="margin:14px 0 8px; font-size:clamp(2rem,4vw,3rem); letter-spacing:-0.03em;">VOID Reference Guide</h1>
+      <p style="margin:0; color:var(--text-muted); max-width:64ch;">Generated from verified source behavior in <code class="inline">bin/void</code>, <code class="inline">app.py</code>, <code class="inline">config/settings.py</code>, <code class="inline">core/</code>, <code class="inline">extensions/</code>, <code class="inline">tools/</code>, and <code class="inline">telegram/</code>.</p>
+    </div>
+
+    <div class="docs-layout">
+      <aside class="docs-sidebar" aria-label="Documentation navigation">
+        <label for="doc-search" style="display:block; font-size:0.75rem; font-family:var(--font-mono); color:var(--text-dim); text-transform:uppercase; margin-bottom:6px;">Filter docs</label>
+        <input id="doc-search" class="search-box" type="search" placeholder="Search commands, models, env…" data-doc-search>
+        <ul class="docs-nav">
+          <li><a href="#getting-started">Getting Started</a></li>
+          <li><a href="#termux">Termux Installation</a></li>
+          <li><a href="#linux">Linux Installation</a></li>
+          <li><a href="#telegram">Telegram Setup</a></li>
+          <li><a href="#cli">CLI Commands</a></li>
+          <li><a href="#configuration">Configuration</a></li>
+          <li><a href="#models">Local Models</a></li>
+          <li><a href="#hardware">Hardware Integrations</a></li>
+          <li><a href="#extensions">Extension Development</a></li>
+          <li><a href="#troubleshooting">Troubleshooting</a></li>
+        </ul>
+      </aside>
+
+      <div class="docs-content">
+        <div class="card" style="display:none; margin-bottom:20px;" data-doc-empty>
+          <p>No documentation sections matched your search. Clear the filter to view all topics.</p>
+        </div>
+
+        <section id="getting-started" class="doc-section" data-keywords="overview quickstart python requirements architecture">
+          <h2>Getting Started</h2>
+          <p>VOID requires <strong>Python &gt;= 3.10</strong> and uses a small set of core dependencies listed in <code class="inline">requirements.txt</code>: <code class="inline">pyTelegramBotAPI&gt;=4.12.0</code>, <code class="inline">requests&gt;=2.31.0</code>, and <code class="inline">pytest&gt;=8.0.0</code>, plus optional <code class="inline">cryptography</code> for accelerated AES-256-GCM vault encryption.</p>
+          <p>On non-Termux Linux hosts, <code class="inline">core/simulator.py</code> simulates hardware tool calls so you can develop, inspect FastFetch telemetry, and run automated tests without an Android device.</p>
+        </section>
+
+        <section id="termux" class="doc-section" data-keywords="android termux fdroid api install script wake-lock">
+          <h2>Termux Installation</h2>
+          <p>Install both <strong>Termux</strong> and <strong>Termux:API</strong> from <a href="https://f-droid.org/packages/com.termux.api/" target="_blank" rel="noopener noreferrer">F-Droid</a> (do not mix Google Play Store builds). Open Termux:API once to wake its IPC service, then run:</p>
+          <div class="code-block">
+            <div class="code-block-header"><span>bash</span><button class="copy-btn" type="button" data-copy-target="#doc-termux">Copy</button></div>
+            <pre id="doc-termux">curl -sSL https://raw.githubusercontent.com/ashishsinghbora/Void/main/install.sh | bash</pre>
+          </div>
+          <p>The installer installs <code class="inline">termux-api</code>, <code class="inline">python</code>, <code class="inline">git</code>, <code class="inline">clang</code>, <code class="inline">libffi</code>, <code class="inline">openssl</code>, <code class="inline">jq</code>, <code class="inline">curl</code>, <code class="inline">coreutils</code>, and pre-compiled <code class="inline">python-cryptography</code>, clones the repository into <code class="inline">~/void</code>, creates <code class="inline">.venv --system-site-packages</code>, and links <code class="inline">$PREFIX/bin/void</code>.</p>
+        </section>
+
+        <section id="linux" class="doc-section" data-keywords="linux desktop venv install simulator">
+          <h2>Linux Installation</h2>
+          <div class="code-block">
+            <div class="code-block-header"><span>bash</span><button class="copy-btn" type="button" data-copy-target="#doc-linux">Copy</button></div>
+            <pre id="doc-linux">git clone https://github.com/ashishsinghbora/Void.git
+cd Void
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+chmod +x bin/void
+ln -sf "$(pwd)/bin/void" ~/.local/bin/void</pre>
+          </div>
+        </section>
+
+        <section id="telegram" class="doc-section" data-keywords="telegram botfather setup-bot admin id vault link_vault mini app">
+          <h2>Telegram Setup</h2>
+          <ol style="color:var(--text-muted); padding-left:20px;">
+            <li>Open <code class="inline">@BotFather</code> on Telegram, send <code class="inline">/newbot</code>, and copy the bot token.</li>
+            <li>Run <code class="inline">void setup-bot</code> to verify the token via <code class="inline">getMe</code>, detect your numeric User ID, send a confirmation ping, and write <code class="inline">~/.void/config.env</code> with <code class="inline">0600</code> permissions.</li>
+            <li>Start the bot with <code class="inline">void start</code> or <code class="inline">void start-bg --no-wake-lock</code>.</li>
+            <li>Optional: add your bot as an administrator in a private Telegram group and send <code class="inline">/link_vault</code> from an authorized admin account to pair Cloud Vault storage.</li>
+          </ol>
+          <div class="callout warn">
+            VOID fails closed when <code class="inline">ADMIN_TELEGRAM_ID</code> is unset. Unconfigured bots reject incoming callers unless <code class="inline">VOID_ALLOW_AUTO_ADMIN=1</code> is explicitly set.
+          </div>
+        </section>
+
+        <section id="cli" class="doc-section" data-keywords="cli void commands start stop status fastfetch plugins vault clean permissions update test">
+          <h2>CLI Commands</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Command</th><th>Behavior</th></tr></thead>
+              <tbody>
+                <tr><td><code class="inline">void</code> / <code class="inline">void cli</code></td><td>Launch interactive mobile-adaptive TUI (<code class="inline">termux_void.py</code>)</td></tr>
+                <tr><td><code class="inline">void fastfetch</code></td><td>Print ASCII/Unicode telemetry summary</td></tr>
+                <tr><td><code class="inline">void setup-bot</code></td><td>Interactive Telegram bot token &amp; admin ID wizard</td></tr>
+                <tr><td><code class="inline">void setup-model</code></td><td>Interactive RAM-aware local model wizard</td></tr>
+                <tr><td><code class="inline">void models</code></td><td>List catalog and installed local weights</td></tr>
+                <tr><td><code class="inline">void plugins [list|search|install|remove]</code></td><td>Manage optional extensions in <code class="inline">~/.void/extensions/</code></td></tr>
+                <tr><td><code class="inline">void vault [status|backup|files|set &lt;id&gt;]</code></td><td>Inspect, backup, or pair Telegram group Cloud Vault</td></tr>
+                <tr><td><code class="inline">void start</code> / <code class="inline">start-bg</code> / <code class="inline">stop</code> / <code class="inline">status</code></td><td>Foreground/background daemon lifecycle (<code class="inline">app.py</code>)</td></tr>
+                <tr><td><code class="inline">void permissions</code></td><td>Show Android optional permission status report</td></tr>
+                <tr><td><code class="inline">void clean</code></td><td>Run <code class="inline">CleanStorageStrategy</code></td></tr>
+                <tr><td><code class="inline">void test</code></td><td>Execute <code class="inline">pytest -v</code></td></tr>
+                <tr><td><code class="inline">void update</code></td><td>Pull <code class="inline">origin main</code> and reinstall <code class="inline">requirements.txt</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Daemon Flags (<code class="inline">app.py</code>)</h3>
+          <p><code class="inline">--telegram &lt;token&gt;</code>, <code class="inline">--admin-id &lt;id&gt;</code>, <code class="inline">--no-daemons</code>, <code class="inline">--no-wake-lock</code>, <code class="inline">--vault-pass &lt;key&gt;</code>, <code class="inline">--setup</code>.</p>
+        </section>
+
+        <section id="configuration" class="doc-section" data-keywords="config env settings TELEGRAM_TOKEN ADMIN_TELEGRAM_ID VOID_MAX_RAM_MB VOID_TMA_HOST CORS">
+          <h2>Configuration</h2>
+          <p>Runtime config is persisted atomically to <code class="inline">~/.void/config.env</code> (<code class="inline">0600</code>). Both legacy and unified variable names are accepted by <code class="inline">config/settings.py</code>, <code class="inline">app.py</code>, and <code class="inline">telegram/bot_app.py</code>:</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Key</th><th>Default</th><th>Purpose</th></tr></thead>
+              <tbody>
+                <tr><td><code class="inline">TELEGRAM_TOKEN</code> / <code class="inline">TELEGRAM_BOT_TOKEN</code></td><td><code class="inline">""</code></td><td>Telegram Bot API token</td></tr>
+                <tr><td><code class="inline">ADMIN_TELEGRAM_ID</code> / <code class="inline">TELEGRAM_ADMIN_IDS</code></td><td><code class="inline">""</code></td><td>Comma-separated allowed admin User IDs</td></tr>
+                <tr><td><code class="inline">TELEGRAM_VAULT_GROUP_ID</code></td><td>unset</td><td>Paired private Telegram vault group ID</td></tr>
+                <tr><td><code class="inline">VOID_ACTIVE_MODEL</code></td><td><code class="inline">qwen-0.5b</code></td><td>Selected catalog model ID</td></tr>
+                <tr><td><code class="inline">VOID_MAX_RAM_MB</code></td><td><code class="inline">500</code></td><td>Clamped strictly to <code class="inline">&lt;= 2048</code> MB</td></tr>
+                <tr><td><code class="inline">VOID_TMA_HOST</code></td><td><code class="inline">127.0.0.1</code></td><td>Mini App HTTP server bind host</td></tr>
+                <tr><td><code class="inline">VOID_ALLOWED_ORIGINS</code></td><td>Telegram Web + loopback</td><td>Extra trusted CORS origins</td></tr>
+                <tr><td><code class="inline">VOID_NO_WAKE_LOCK</code></td><td><code class="inline">0</code></td><td>Set <code class="inline">1</code> to disable CPU wake-lock</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="models" class="doc-section" data-keywords="local models gguf smollm qwen llama needle ram wizard download">
+          <h2>Local Models</h2>
+          <p>Models are stored in <code class="inline">~/.void/models</code> (override via <code class="inline">VOID_MODELS_DIR</code>). All catalog entries obey <code class="inline">MAX_MODEL_SIZE_MB = 2000.0</code>: <code class="inline">needle-compact</code>, <code class="inline">smollm-135m</code>, <code class="inline">qwen-0.5b</code>, <code class="inline">llama-3.2-1b</code>, <code class="inline">smollm2-1.7b</code>, and <code class="inline">qwen2.5-1.5b</code>.</p>
+          <p>Run <code class="inline">void setup-model</code> in the terminal, or <code class="inline">/download &lt;model_id&gt;</code> inside Telegram or the TUI. If no weights are installed, VOID runs its deterministic heuristic ReAct router.</p>
+        </section>
+
+        <section id="hardware" class="doc-section" data-keywords="hardware termux api camera sms battery torch clipboard location wifi deep links">
+          <h2>Hardware Integrations</h2>
+          <p>Every tool inherits from <code class="inline">tools.base.ToolStrategy</code> and executes through <code class="inline">SecureCommandExecutor</code>:</p>
+          <ul style="color:var(--text-muted); padding-left:20px;">
+            <li><strong><code class="inline">tools/hardware.py</code>:</strong> battery, torch, vibration, screen brightness, audio volume.</li>
+            <li><strong><code class="inline">tools/telephony.py</code>:</strong> SMS send/list, call initiation, contacts, call logs, telephony info.</li>
+            <li><strong><code class="inline">tools/media.py</code>:</strong> camera capture, TTS, audio recording, share sheet.</li>
+            <li><strong><code class="inline">tools/system.py</code>:</strong> toast, notification, clipboard, GPS location, Wi-Fi info/scan, file download, fingerprint auth, app launch, storage clean.</li>
+            <li><strong><code class="inline">tools/mobile_actions.py</code> &amp; <code class="inline">tools/social_apps.py</code>:</strong> tap, swipe, keyevent, text typing, Settings screens, in-app search, WhatsApp/Telegram/Maps/UPI deep links.</li>
+          </ul>
+        </section>
+
+        <section id="extensions" class="doc-section" data-keywords="extensions plugins develop ExtensionPlugin ToolStrategy catalog ast">
+          <h2>Extension Development</h2>
+          <p>Custom extensions live in <code class="inline">~/.void/extensions/&lt;plugin_id&gt;.py</code>, inherit from <code class="inline">extensions.base.ExtensionPlugin</code>, and expose one or more <code class="inline">ToolStrategy</code> objects.</p>
+          <div class="code-block">
+            <div class="code-block-header"><span>python — minimal extension skeleton</span><button class="copy-btn" type="button" data-copy-target="#doc-ext">Copy</button></div>
+            <pre id="doc-ext">from extensions.base import ExtensionPlugin
+from tools.base import ToolStrategy
+from core.types import ToolExecutionResult
+
+class PingStrategy(ToolStrategy):
+    def __init__(self):
+        super().__init__(
+            name="ping_tool",
+            description="Return a simple health response.",
+            schema={"type": "object", "properties": {}},
+        )
+
+    def execute(self, **kwargs):
+        return ToolExecutionResult(success=True, output="pong", error=None, duration_ms=0)
+
+class PingPlugin(ExtensionPlugin):
+    def __init__(self):
+        super().__init__(name="ping_plugin", version="1.0.0", description="Sample extension")
+        self._strategy = PingStrategy()
+
+    def initialize(self, context=None):
+        pass
+
+    def get_strategies(self):
+        return [self._strategy]</pre>
+          </div>
+          <p>Plugin IDs must match <code class="inline">^[a-z0-9][a-z0-9_-]{0,63}$</code>. Installed files are checked via static AST screening and written atomically with <code class="inline">0600</code> permissions.</p>
+        </section>
+
+        <section id="troubleshooting" class="doc-section" data-keywords="troubleshooting errors 401 cryptograpy termux-api shell=False pipes pytest">
+          <h2>Troubleshooting</h2>
+          <ul style="color:var(--text-muted); padding-left:20px; display:flex; flex-direction:column; gap:8px;">
+            <li><strong>Bot ignores messages:</strong> Ensure <code class="inline">ADMIN_TELEGRAM_ID</code> is set in <code class="inline">~/.void/config.env</code> (<code class="inline">void setup-bot</code>).</li>
+            <li><strong>Termux:API times out:</strong> Confirm both Termux and Termux:API come from F-Droid, open Termux:API once, and grant the required Android permission.</li>
+            <li><strong><code class="inline">cryptography</code> build fails on Termux:</strong> Install pre-built <code class="inline">pkg install python-cryptography</code>.</li>
+            <li><strong>Mini App returns HTTP 401:</strong> Open it inside Telegram so signed <code class="inline">initData</code> is provided. Direct unauthenticated browser access is blocked by design.</li>
+            <li><strong>Shell pipes fail in <code class="inline">/sh</code>:</strong> <code class="inline">/sh</code> intentionally executes with <code class="inline">shell=False</code>. Place multi-step pipelines in <code class="inline">~/.void/scripts/</code> and run via <code class="inline">/run_script</code>.</li>
+            <li><strong>8 bot UI tests fail with <code class="inline">NoneType</code> markup:</strong> Install <code class="inline">pyTelegramBotAPI</code> from <code class="inline">requirements.txt</code>.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom" style="border-top:0; padding-top:0;">
+        <span>VOID Documentation — <a href="../index.html">Home</a> • <a href="../security/index.html">Security</a> • <a href="../contributing/index.html">Contributing</a></span>
+        <a href="https://github.com/ashishsinghbora/Void" target="_blank" rel="noopener noreferrer">ashishsinghbora/Void</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../assets/js/main.js" defer></script>
+</body>
+</html>
