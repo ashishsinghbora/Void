@@ -8,7 +8,7 @@ and real-time event streaming for the Void agentic platform.
 import time
 import asyncio
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Callable
 
 from core.types import AgentState, ReActStep, AgentResponse, ToolExecutionResult
 from core.event_bus import global_event_bus
