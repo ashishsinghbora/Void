@@ -19,7 +19,21 @@ class AgentState(str, Enum):
     EVALUATING = "EVALUATING"
     RETRYING = "RETRYING"
     COMPLETED = "COMPLETED"
+    TIMEOUT = "TIMEOUT"
     FAILED = "FAILED"
+
+
+@dataclass(slots=True)
+class AgentConfig:
+    """Runtime configuration governing autonomous agent execution bounds."""
+    max_runtime_seconds: float = 300.0
+    max_steps: int = 5
+
+    def __post_init__(self) -> None:
+        if self.max_runtime_seconds <= 0:
+            raise ValueError("max_runtime_seconds must be greater than zero.")
+        if self.max_steps <= 0:
+            raise ValueError("max_steps must be greater than zero.")
 
 
 class NotificationCategory(str, Enum):
@@ -94,6 +108,7 @@ class AgentResponse:
     steps: List[ReActStep]
     error: Optional[str] = None
     conversational_reply: Optional[str] = None
+    termination_reason: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -105,6 +120,7 @@ class AgentResponse:
             "steps": [s.to_dict() for s in self.steps],
             "error": self.error,
             "conversational_reply": self.conversational_reply,
+            "termination_reason": self.termination_reason,
         }
 
 

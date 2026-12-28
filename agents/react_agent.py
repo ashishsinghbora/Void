@@ -10,7 +10,7 @@ import asyncio
 import logging
 from typing import Dict, Any, List, Optional, Callable
 
-from core.types import AgentState, ReActStep, AgentResponse, ToolExecutionResult
+from core.types import AgentConfig, AgentState, ReActStep, AgentResponse, ToolExecutionResult
 from core.event_bus import global_event_bus
 from security.sanitizer import InputSanitizer
 from tools.registry import global_tool_registry, ToolRegistry
@@ -40,18 +40,21 @@ class AutonomousReActAgent:
         "_convo_repo",
         "_log_repo",
         "_max_steps",
+        "_config",
     )
 
     def __init__(
         self,
         tool_registry: ToolRegistry = global_tool_registry,
-        max_steps: int = 5,
+        max_steps: Optional[int] = None,
+        config: Optional[AgentConfig] = None,
     ):
+        self._config = config or AgentConfig(max_steps=max_steps or 5)
         self._registry = tool_registry
         self._event_bus = global_event_bus
         self._convo_repo = ConversationRepository()
         self._log_repo = ExecutionLogRepository()
-        self._max_steps = max_steps
+        self._max_steps = max_steps if max_steps is not None else self._config.max_steps
         self._llm_agent = None
 
         # Discover and bind modular dynamic extensions
@@ -86,18 +89,87 @@ class AutonomousReActAgent:
             logger.error(f"Failed to bind local LLM runtime: {e}")
             self._llm_agent = None
 
+    @staticmethod
+    def _remaining_seconds(deadline: float) -> float:
+        return deadline - time.monotonic()
+
+    def _build_timeout_response(
+        self,
+        query: str,
+        session_id: str,
+        steps: List[ReActStep],
+        accumulated_results: List[Any],
+        max_runtime_seconds: float,
+        step_number: int,
+    ) -> AgentResponse:
+        msg = f"Task execution timed out after {max_runtime_seconds:.2f}s (deadline exceeded)."
+        logger.warning(
+            "agent_timeout session=%s steps=%d limit_s=%.2f query=%s",
+            InputSanitizer.redact_secrets(session_id),
+            len(steps),
+            max_runtime_seconds,
+            InputSanitizer.redact_secrets(query)[:80],
+        )
+        timeout_step = ReActStep(
+            step_number=step_number,
+            thought=msg,
+            action=None,
+            action_input=None,
+            observation=msg,
+            status=AgentState.TIMEOUT,
+            duration_ms=0.0,
+        )
+        steps.append(timeout_step)
+        self._log_repo.log_step(
+            session_id=session_id,
+            step=step_number,
+            tool_name="task_deadline",
+            tool_input={"max_runtime_seconds": max_runtime_seconds},
+            observation=msg,
+            status=AgentState.TIMEOUT.value,
+            duration_ms=0.0,
+        )
+        reply = f"⏱️ {msg} Partial progress ({len(accumulated_results)} result(s)) has been saved."
+        self._convo_repo.add_message(session_id=session_id, role="user", content=query)
+        self._convo_repo.add_message(
+            session_id=session_id,
+            role="assistant",
+            content=reply,
+            reasoning=msg,
+            confidence=0.0,
+        )
+        response = AgentResponse(
+            status="timeout",
+            query=query,
+            reasoning=msg,
+            confidence=0.0,
+            results=accumulated_results,
+            steps=steps,
+            error=msg,
+            conversational_reply=reply,
+            termination_reason="deadline_exceeded",
+        )
+        self._event_bus.publish("react_timeout", response.to_dict())
+        return response
+
     def run(
         self,
         query: str,
         session_id: str = "default",
         thought_callback: Optional[Callable[[int, str], None]] = None,
         action_callback: Optional[Callable[[int, str, Dict[str, Any], str], None]] = None,
+        max_runtime_seconds: Optional[float] = None,
     ) -> AgentResponse:
         """
-        Executes synchronous multi-step ReAct agent deliberation loop.
-        Guarantees loop termination within max_steps and streams live thoughts.
+        Executes synchronous multi-step ReAct agent deliberation loop with a monotonic
+        task deadline. Stops scheduling further model/tool/fallback steps once expired.
+        Note: Synchronous native model calls cannot be forcibly interrupted mid-call
+        in Python; hard cancellation requires a separate process boundary.
         """
-        start_time = time.perf_counter()
+        limit_seconds = float(
+            max_runtime_seconds if max_runtime_seconds is not None else self._config.max_runtime_seconds
+        )
+        deadline = time.monotonic() + max(0.0, limit_seconds)
         clean_query = PromptPreprocessor.preprocess(query)
         if not clean_query:
             return AgentResponse(
@@ -109,15 +181,19 @@ class AutonomousReActAgent:
                 steps=[],
                 error="Query string cannot be empty.",
                 conversational_reply="Hmm, I didn't catch any command in your message. What would you like me to do?",
+                termination_reason="empty_query",
             )
 
-        self._event_bus.publish("react_started", {"session_id": session_id, "query": clean_query})
+        self._event_bus.publish("react_started", {"session_id": session_id, "query": clean_query, "max_runtime_seconds": limit_seconds})
         steps: List[ReActStep] = []
         accumulated_results: List[Any] = []
         final_reasoning = ""
         confidence = 0.95
 
         step_count = 1
+
+        if self._remaining_seconds(deadline) <= 0:
+            return self._build_timeout_response(clean_query, session_id, steps, accumulated_results, limit_seconds, step_count)
 
         # Step 1: Deliberation & Initial Model Execution
         step_start = time.perf_counter()
@@ -161,16 +237,23 @@ class AutonomousReActAgent:
                     duration_ms=step_duration,
                 )
 
+                # Check deadline before scheduling fallback steps
+                if self._remaining_seconds(deadline) <= 0:
+                    return self._build_timeout_response(clean_query, session_id, steps, accumulated_results, limit_seconds, step_count + 1)
+
                 # Check if any tool result reported an error string needing fallback
                 for res_item in model_results:
                     res_str = str(res_item)
                     if "Error" in res_str or "failed" in res_str.lower():
+                        if self._remaining_seconds(deadline) <= 0:
+                            return self._build_timeout_response(clean_query, session_id, steps, accumulated_results, limit_seconds, step_count + 1)
                         step_count += 1
                         if step_count <= self._max_steps:
                             fallback_step = self._attempt_fallback(
                                 session_id=session_id,
                                 step_number=step_count,
                                 error_str=res_str,
+                                deadline=deadline,
                             )
                             if fallback_step:
                                 steps.append(fallback_step)
@@ -188,11 +271,15 @@ class AutonomousReActAgent:
                 step_count,
                 thought_callback=thought_callback,
                 action_callback=action_callback,
+                deadline=deadline,
             )
             steps.append(heuristic_step)
             final_reasoning = heuristic_step.thought
             if heuristic_step.observation:
                 accumulated_results.append(heuristic_step.observation)
+
+        if self._remaining_seconds(deadline) <= 0:
+            return self._build_timeout_response(clean_query, session_id, steps, accumulated_results, limit_seconds, len(steps) + 1)
 
         # Generate conversational, talkative response
         conv_reply = format_conversational_reply(clean_query, steps, accumulated_results)
@@ -220,12 +307,19 @@ class AutonomousReActAgent:
             steps=steps,
             error=None,
             conversational_reply=conv_reply,
+            termination_reason="completed",
         )
 
         self._event_bus.publish("react_completed", response.to_dict())
         return response
 
-    def _attempt_fallback(self, session_id: str, step_number: int, error_str: str) -> Optional[ReActStep]:
+    def _attempt_fallback(
+        self,
+        session_id: str,
+        step_number: int,
+        error_str: str,
+        deadline: Optional[float] = None,
+    ) -> Optional[ReActStep]:
         """Evaluates hardware error and executes deterministic alternative fallback."""
         start = time.perf_counter()
         logger.info(f"Triggering ReAct error feedback evaluation for: '{error_str}'")
@@ -247,8 +341,14 @@ class AutonomousReActAgent:
         self._event_bus.publish("react_thought", {"step": step_number, "thought": thought})
 
         if decision.should_fallback and decision.fallback_tool_name:
-            # Execute alternative fallback tool
-            fallback_res = self._registry.execute(decision.fallback_tool_name, **decision.fallback_arguments)
+            # Execute alternative fallback tool with remaining deadline budget
+            call_kwargs = dict(decision.fallback_arguments)
+            if deadline is not None:
+                rem = self._remaining_seconds(deadline)
+                if rem <= 0:
+                    return None
+                call_kwargs.setdefault("timeout", max(1, int(rem)))
+            fallback_res = self._registry.execute(decision.fallback_tool_name, **call_kwargs)
             elapsed = round((time.perf_counter() - start) * 1000, 2)
             obs = f"[Fallback Executed: {decision.fallback_tool_name}] Output: {fallback_res.output or fallback_res.error}. Advice: {decision.remediation_advice}"
 
@@ -300,6 +400,7 @@ class AutonomousReActAgent:
         step_number: int,
         thought_callback: Optional[Callable[[int, str], None]] = None,
         action_callback: Optional[Callable[[int, str, Dict[str, Any], str], None]] = None,
+        deadline: Optional[float] = None,
     ) -> ReActStep:
         """Zero-latency keyword intent matcher when LLM weights are offline."""
         import re
@@ -495,7 +596,22 @@ class AutonomousReActAgent:
                 pass
 
         if tool_name:
-            res: ToolExecutionResult = self._registry.execute(tool_name, **args)
+            call_args = dict(args)
+            if deadline is not None:
+                rem = self._remaining_seconds(deadline)
+                if rem <= 0:
+                    elapsed = round((time.perf_counter() - start) * 1000, 2)
+                    return ReActStep(
+                        step_number=step_number,
+                        thought=thought,
+                        action=tool_name,
+                        action_input=args,
+                        observation="Skipped tool call: task deadline exceeded.",
+                        status=AgentState.TIMEOUT,
+                        duration_ms=elapsed,
+                    )
+                call_args.setdefault("timeout", max(1, int(rem)))
+            res: ToolExecutionResult = self._registry.execute(tool_name, **call_args)
             obs = str(res.output if res.success else res.error)
             status = AgentState.COMPLETED if res.success else AgentState.FAILED
         else:
@@ -612,9 +728,33 @@ class AutonomousReActAgent:
         )
 
 
-    async def run_async(self, query: str, session_id: str = "default") -> AgentResponse:
-        """Asynchronous wrapper ensuring main event loop remains non-blocking."""
-        return await asyncio.to_thread(self.run, query, session_id)
+    async def run_async(
+        self,
+        query: str,
+        session_id: str = "default",
+        max_runtime_seconds: Optional[float] = None,
+    ) -> AgentResponse:
+        """Asynchronous wrapper enforcing monotonic timeout without blocking event loop."""
+        limit = float(max_runtime_seconds if max_runtime_seconds is not None else self._config.max_runtime_seconds)
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(self.run, query, session_id, None, None, limit),
+                timeout=limit + 0.5,
+            )
+        except asyncio.TimeoutError:
+            msg = f"Async agent task timed out after {limit:.2f}s."
+            logger.warning("agent_async_timeout session=%s limit_s=%.2f", InputSanitizer.redact_secrets(session_id), limit)
+            return AgentResponse(
+                status="timeout",
+                query=query,
+                reasoning=msg,
+                confidence=0.0,
+                results=[],
+                steps=[],
+                error=msg,
+                conversational_reply=f"⏱️ {msg}",
+                termination_reason="deadline_exceeded",
+            )
 
 
 def format_conversational_reply(query: str, steps: List[ReActStep], results: List[Any]) -> str:
