@@ -3,7 +3,6 @@ tools/media.py - Media Strategy Implementations (Camera, Text-to-Speech, Audio R
 """
 
 import os
-import subprocess
 from typing import Any, Dict
 
 from core.types import ToolExecutionResult
@@ -132,19 +131,21 @@ class TextToSpeechStrategy(ToolStrategy):
                     duration_ms=0,
                 )
 
-            res = subprocess.run(
+            res = SecureCommandExecutor.run_bounded(
                 ["termux-tts-speak"],
-                input=clean_text,
-                capture_output=True,
-                text=True,
                 timeout=12,
+                max_output_bytes=8192,
+                input_data=clean_text,
+                source="tool_tts",
             )
-            if res.returncode != 0:
-                err = res.stderr.strip() or f"Exit code {res.returncode}"
+            if res["timed_out"]:
+                return ToolExecutionResult(success=False, output=None, error="TTS execution timed out.", duration_ms=0)
+            if res["returncode"] != 0:
+                err = res["stderr"] or f"Exit code {res['returncode']}"
                 return ToolExecutionResult(success=False, output=None, error=f"TTS error: {err}", duration_ms=0)
             return ToolExecutionResult(
                 success=True,
-                output=res.stdout.strip() if res.stdout else "Speech synthesized successfully.",
+                output=res["stdout"] if res["stdout"] else "Speech synthesized successfully.",
                 error=None,
                 duration_ms=0,
             )
@@ -248,15 +249,17 @@ class ShareContentStrategy(ToolStrategy):
                     duration_ms=0,
                 )
             try:
-                res = subprocess.run(
+                res = SecureCommandExecutor.run_bounded(
                     ["termux-share", "-a", "send"],
-                    input=clean_text,
-                    capture_output=True,
-                    text=True,
                     timeout=10,
+                    max_output_bytes=8192,
+                    input_data=clean_text,
+                    source="tool_share",
                 )
-                if res.returncode != 0:
-                    return ToolExecutionResult(success=False, output=None, error=res.stderr.strip(), duration_ms=0)
+                if res["timed_out"]:
+                    return ToolExecutionResult(success=False, output=None, error="Share execution timed out.", duration_ms=0)
+                if res["returncode"] != 0:
+                    return ToolExecutionResult(success=False, output=None, error=res["stderr"], duration_ms=0)
                 return ToolExecutionResult(success=True, output="Content shared successfully.", error=None, duration_ms=0)
             except Exception as e:
                 return ToolExecutionResult(success=False, output=None, error=str(e), duration_ms=0)

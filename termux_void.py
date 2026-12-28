@@ -759,9 +759,9 @@ def main():
                         print(f"{C_RED}Usage: /sh <command>{C_RESET}")
                     else:
                         from modules.terminal_service import global_terminal_service
-                        res = global_terminal_service.execute_bash(" ".join(cmd_args))
+                        res = global_terminal_service.execute_bash(cmd_args)
                         code = res.get("returncode", 0)
-                        out = res.get("output", "")
+                        out = res.get("output") or res.get("error", "")
                         stat = f"{C_GREEN}[EXIT 0]{C_RESET}" if code == 0 else f"{C_RED}[EXIT {code}]{C_RESET}"
                         print(f"{stat}\n{out}")
                 elif cmd == "ssh":
@@ -847,7 +847,8 @@ def main():
                     res = global_tool_registry.execute("clean_system", dry_run=False)
                     print(f"🧹 {res.output}")
                 elif cmd == "clear":
-                    os.system("clear")
+                    sys.stdout.write("\033[2J\033[H")
+                    sys.stdout.flush()
                     render_mobile_banner(vw)
                 else:
                     print(f"{C_RED}Unknown command: '/{cmd}'. Type /help or ? for directory.{C_RESET}")

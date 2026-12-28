@@ -13,10 +13,10 @@ import sys
 import time
 import json
 import logging
-import subprocess
 from typing import Dict, Any, List, Optional
 
 from config.settings import global_config
+from core.command_executor import SecureCommandExecutor
 from core.model_manager import global_model_manager
 
 logger = logging.getLogger("VoidModules.AgentWorkspace")
@@ -218,23 +218,28 @@ class AgentWorkspace:
             else:
                 cmd = ["sh", target_path]
 
-            proc = subprocess.run(
+            res = SecureCommandExecutor.run_bounded(
                 cmd,
-                capture_output=True,
-                text=True,
                 timeout=timeout,
+                max_output_bytes=65536,
                 cwd=SCRIPTS_DIR,
+                allowed_cwds=[SCRIPTS_DIR],
+                source="agent_workspace",
             )
 
-            output = (proc.stdout or "") + ("\n[STDERR]: " + proc.stderr if proc.stderr else "")
+            if res["timed_out"]:
+                return {"success": False, "returncode": -1, "timed_out": True, "error": f"Script timed out after {timeout}s."}
+
+            output = (res["stdout"] or "") + ("\n[STDERR]: " + res["stderr"] if res["stderr"] else "")
+            if res["truncated"]:
+                output = output.strip() + "\n... [truncated output]"
             return {
-                "success": proc.returncode == 0,
-                "returncode": proc.returncode,
+                "success": res["returncode"] == 0,
+                "returncode": res["returncode"],
                 "output": output.strip() or "(Script completed with no output)",
+                "truncated": res["truncated"],
                 "script": clean_name,
             }
-        except subprocess.TimeoutExpired:
-            return {"success": False, "returncode": -1, "error": f"Script timed out after {timeout}s."}
         except Exception as e:
             return {"success": False, "returncode": -1, "error": str(e)}
 

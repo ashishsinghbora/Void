@@ -12,20 +12,19 @@ import os
 import re
 import socket
 import logging
-import subprocess
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Union
 
 from core.command_executor import SecureCommandExecutor, IS_TERMUX
+from security.sanitizer import InputSanitizer, SecurityValidationError
 
 logger = logging.getLogger("VoidModules.TerminalService")
 
 
 class TerminalService:
-    """Remote OpenSSH server controller and secure bash command executor."""
+    """Remote OpenSSH server controller and secure command executor."""
 
     def __init__(self, default_ssh_port: int = 8022):
         self.default_ssh_port: int = default_ssh_port
-        self._ssh_process: Optional[subprocess.Popen] = None
 
     def get_network_ips(self) -> Dict[str, str]:
         """Discovers IPv4 addresses across local Wi-Fi, Tailscale, VPN, and cellular interfaces."""
@@ -183,17 +182,16 @@ class TerminalService:
 
         user = os.environ.get("USER", "u0_a123")
 
-        # 1. Try passwd via stdin
+        # 1. Try passwd via stdin through centralized executor
         try:
-            proc = subprocess.Popen(
+            res = SecureCommandExecutor.run_bounded(
                 ["passwd"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
+                timeout=5,
+                max_output_bytes=8192,
+                input_data=f"{clean_pass}\n{clean_pass}\n",
+                source="terminal_set_ssh_password",
             )
-            out, err = proc.communicate(input=f"{clean_pass}\n{clean_pass}\n", timeout=5)
-            if proc.returncode == 0:
+            if not res["timed_out"] and res["returncode"] == 0:
                 return {
                     "success": True,
                     "username": user,
@@ -202,17 +200,16 @@ class TerminalService:
         except Exception:
             pass
 
-        # 2. Try echo user:pass | chpasswd
+        # 2. Try chpasswd via stdin through centralized executor
         try:
-            chp = subprocess.Popen(
+            res = SecureCommandExecutor.run_bounded(
                 ["chpasswd"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
+                timeout=5,
+                max_output_bytes=8192,
+                input_data=f"{user}:{clean_pass}\n",
+                source="terminal_set_ssh_password",
             )
-            out, err = chp.communicate(input=f"{user}:{clean_pass}\n", timeout=5)
-            if chp.returncode == 0:
+            if not res["timed_out"] and res["returncode"] == 0:
                 return {
                     "success": True,
                     "username": user,
@@ -241,65 +238,107 @@ class TerminalService:
             "message": f"Password recorded for '{user}'. You can also type 'passwd' in Termux terminal.",
         }
 
-    def execute_bash(self, command: str, timeout: int = 30) -> Dict[str, Any]:
+    def execute_bash(
+        self,
+        command: Union[str, List[str]],
+        timeout: int = 30,
+        max_output_bytes: int = 65536,
+        cwd: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
-        Executes an arbitrary shell command safely with timeout enforcement
-        and stdout/stderr capture.
+        Executes a command through the centralized SecureCommandExecutor without a shell.
+        Never invokes `bash -c` or `shell=True`. Rejects unquoted shell operators,
+        command substitutions, newlines, null bytes, and malformed quoting.
         """
-        if not command or not command.strip():
-            return {"success": False, "error": "Empty command provided."}
+        if isinstance(command, (list, tuple)):
+            argv_input = list(command)
+            if not argv_input:
+                return {"success": False, "exit_code": -1, "returncode": -1, "error": "Empty command provided."}
+            cmd_display = " ".join(str(a) for a in argv_input)
+        else:
+            if not command or not str(command).strip():
+                return {"success": False, "exit_code": -1, "returncode": -1, "error": "Empty command provided."}
+            cmd_display = str(command).strip()
+            argv_input = None
 
-        clean_cmd = command.strip()
-        logger.info(f"Executing bash command: {clean_cmd[:60]}")
+        redacted_display = InputSanitizer.redact_secrets(cmd_display)
+        logger.info("Executing command via centralized executor: %s", redacted_display[:60])
 
-        start_time = os.times().elapsed if hasattr(os, "times") else 0.0
         try:
-            # Use bash if available, else /system/bin/sh or sh
-            shell_bin = SecureCommandExecutor.resolve_binary("bash") or "/bin/sh"
-            proc = subprocess.run(
-                [shell_bin, "-c", clean_cmd],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                cwd=os.path.expanduser("~"),
-                env=SecureCommandExecutor.build_sanitized_env(),
+            argv = (
+                InputSanitizer.validate_arg_vector(argv_input)
+                if argv_input is not None
+                else SecureCommandExecutor.parse_command_string(cmd_display, reject_shell_operators=True)
             )
-
-            stdout = proc.stdout or ""
-            stderr = proc.stderr or ""
-            code = proc.returncode
-
-            output = (stdout + ("\n[STDERR]: " + stderr if stderr else "")).strip()
-            if not output and code == 0:
-                output = "(Command executed successfully with no output)"
-
-            # Cap output to 4000 chars for Telegram safety
-            if len(output) > 3800:
-                output = output[:3800] + "\n... [truncated output]"
-
-            return {
-                "success": code == 0,
-                "exit_code": code,
-                "returncode": code,
-                "output": output,
-                "command": clean_cmd,
-            }
-        except subprocess.TimeoutExpired:
+            target_cwd = cwd if cwd is not None else os.path.expanduser("~")
+            res = SecureCommandExecutor.run_bounded(
+                argv,
+                timeout=timeout,
+                max_output_bytes=max_output_bytes,
+                cwd=target_cwd,
+                source="terminal_service",
+            )
+        except SecurityValidationError as sve:
             return {
                 "success": False,
                 "exit_code": -1,
                 "returncode": -1,
-                "error": f"Command timed out after {timeout} seconds.",
-                "command": clean_cmd,
+                "error": f"Security validation rejected command: {sve}",
+                "command": redacted_display,
+            }
+        except FileNotFoundError:
+            exe = argv_input[0] if argv_input else cmd_display.split()[0]
+            return {
+                "success": False,
+                "exit_code": 127,
+                "returncode": 127,
+                "error": f"Executable not found: {exe}",
+                "command": redacted_display,
             }
         except Exception as e:
             return {
                 "success": False,
                 "exit_code": -1,
                 "returncode": -1,
-                "error": str(e),
-                "command": clean_cmd,
+                "error": InputSanitizer.redact_secrets(str(e)),
+                "command": redacted_display,
             }
+
+        if res["timed_out"]:
+            return {
+                "success": False,
+                "exit_code": -1,
+                "returncode": -1,
+                "timed_out": True,
+                "error": f"Command timed out after {timeout} seconds.",
+                "command": redacted_display,
+            }
+
+        stdout = res["stdout"]
+        stderr = res["stderr"]
+        code = res["returncode"]
+
+        output = (stdout + ("\n[STDERR]: " + stderr if stderr else "")).strip()
+        if not output and code == 0:
+            output = "(Command executed successfully with no output)"
+
+        # Cap output to 3800 chars for Telegram safety
+        if len(output) > 3800:
+            output = output[:3800] + "\n... [truncated output]"
+        elif res["truncated"] and "[truncated" not in output:
+            output = output + "\n... [truncated output]"
+
+        return {
+            "success": code == 0,
+            "exit_code": code,
+            "returncode": code,
+            "stdout": stdout,
+            "stderr": stderr,
+            "truncated": res["truncated"],
+            "timed_out": False,
+            "output": output,
+            "command": redacted_display,
+        }
 
 
 global_terminal_service = TerminalService()
