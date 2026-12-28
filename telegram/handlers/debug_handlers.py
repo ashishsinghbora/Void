@@ -70,11 +70,15 @@ def register_debug_handlers(bot: Any, controller: Any) -> None:
         chat_id = call.message.chat.id
         message_id = call.message.message_id
 
-        if not controller._is_authorized(user_id):
-            bot.answer_callback_query(call.id, "Unauthorized.", show_alert=True)
+        if not controller._is_authorized(user_id, capability="logs.read"):
+            bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
             return
 
         data = call.data
+        if data in ("debug_toggle", "debug_reinit"):
+            if not controller._is_authorized(user_id, capability="security.configure"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
         bot.answer_callback_query(call.id)
 
         if data == "debug_toggle":

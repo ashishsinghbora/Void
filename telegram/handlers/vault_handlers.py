@@ -93,7 +93,8 @@ def register_vault_handlers(bot: Any, controller: Any) -> None:
     def handle_link_vault_in_group(message):
         """Pairs the current group as Cloud Vault directly with one command."""
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="security.configure"):
+            bot.reply_to(message, "Access denied.")
             return
 
         chat_id = message.chat.id
@@ -125,7 +126,8 @@ def register_vault_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["set_vault"])
     def handle_set_vault(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="security.configure"):
+            bot.reply_to(message, "Access denied.")
             return
 
         # If user runs /set_vault directly inside a group, bind it immediately
@@ -265,11 +267,19 @@ def register_vault_handlers(bot: Any, controller: Any) -> None:
         chat_id = call.message.chat.id
         message_id = call.message.message_id
 
-        if not controller._is_authorized(user_id):
-            bot.answer_callback_query(call.id, "Unauthorized.", show_alert=True)
+        if not controller._is_authorized(user_id, capability="vault.read"):
+            bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
             return
 
         data = call.data
+        if data in ("vault_snap", "cb_screenshot", "vault_cam_front", "vault_cam_rear", "cb_vault_backup"):
+            if not controller._is_authorized(user_id, capability="vault.write"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
+        elif data == "vault_purge":
+            if not controller._is_authorized(user_id, capability="security.configure"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
         bot.answer_callback_query(call.id)
 
         if data in ("vault_index", "cb_vault", "cb_vault_status"):

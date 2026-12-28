@@ -64,7 +64,8 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["sh", "shell", "bash"])
     def handle_sh_command(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="shell.execute"):
+            bot.reply_to(message, "Access denied.")
             return
 
         parts = message.text.strip().split(maxsplit=1)
@@ -136,11 +137,24 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
         chat_id = call.message.chat.id
         message_id = call.message.message_id
 
-        if not controller._is_authorized(user_id):
-            bot.answer_callback_query(call.id, "Unauthorized.", show_alert=True)
+        if not controller._is_authorized(user_id, capability="logs.read"):
+            bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
             return
 
         data = call.data
+        if data in ("sh_emergency_halt", "sh_restart_agent"):
+            if not controller._is_authorized(user_id, capability="daemon.shutdown"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
+        elif data == "sh_clear_buf":
+            if not controller._is_authorized(user_id, capability="security.configure"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
+        elif data == "sh_custom":
+            if not controller._is_authorized(user_id, capability="shell.execute"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
+
         bot.answer_callback_query(call.id)
 
         if data == "sh_custom":

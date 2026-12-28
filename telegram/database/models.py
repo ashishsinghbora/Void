@@ -15,8 +15,27 @@ class UserTier(str, Enum):
 
 
 class UserRole(str, Enum):
-    USER = "USER"
+    OWNER = "OWNER"
     ADMIN = "ADMIN"
+    OPERATOR = "OPERATOR"
+    VIEWER = "VIEWER"
+    USER = "VIEWER"  # Backward-compatible alias for legacy callers
+
+    @classmethod
+    def from_value(cls, raw: str) -> "UserRole":
+        """Normalizes legacy/lowercase role strings safely to canonical UserRole."""
+        norm = str(raw or "").strip().upper()
+        if norm == "USER":
+            return cls.VIEWER
+        return cls(norm)
+
+
+ROLE_RANK = {
+    UserRole.VIEWER: 1,
+    UserRole.OPERATOR: 2,
+    UserRole.ADMIN: 3,
+    UserRole.OWNER: 4,
+}
 
 
 @dataclass
@@ -25,7 +44,7 @@ class User:
     username: Optional[str]
     first_name: Optional[str]
     tier: UserTier = UserTier.FREE
-    role: UserRole = UserRole.USER
+    role: UserRole = UserRole.VIEWER
     created_at: float = 0.0
     last_active_at: float = 0.0
 
@@ -38,7 +57,7 @@ class User:
         if isinstance(self.tier, str) and not isinstance(self.tier, UserTier):
             self.tier = UserTier(self.tier)
         if isinstance(self.role, str) and not isinstance(self.role, UserRole):
-            self.role = UserRole(self.role)
+            self.role = UserRole.from_value(self.role)
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
