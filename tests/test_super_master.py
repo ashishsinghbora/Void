@@ -94,18 +94,24 @@ def test_terminal_service_connection_card():
 
 
 def test_terminal_service_execute_bash():
-    """Verify execute_bash runs commands and captures exit codes & stdout/stderr."""
+    """Verify execute_bash runs commands via centralized executor without shell=True."""
+    import sys
     svc = TerminalService()
     res = svc.execute_bash("echo 'super-master-test'")
     assert res["success"] is True
     assert res["returncode"] == 0
     assert "super-master-test" in res["output"]
 
-    # Test nonzero return code
-    err_res = svc.execute_bash("echo 'failure-output' >&2; exit 7")
+    # Test nonzero return code and stderr capture via structured arg vector
+    err_res = svc.execute_bash([sys.executable, "-c", "import sys; sys.stderr.write('failure-output\\n'); sys.exit(7)"])
     assert err_res["success"] is False
     assert err_res["returncode"] == 7
     assert "failure-output" in err_res["output"]
+
+    # Verify shell chaining/redirection operators are rejected (no bash -c)
+    blocked = svc.execute_bash("echo 'failure-output' >&2; exit 7")
+    assert blocked["success"] is False
+    assert "security validation" in blocked["error"].lower()
 
 
 # --------------------------------------------------------------------------

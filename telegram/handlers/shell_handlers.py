@@ -8,8 +8,6 @@ agent restarts, and emergency halt protocols.
 import os
 import sys
 import time
-import shlex
-import subprocess
 import logging
 from typing import Any, Tuple
 
@@ -82,12 +80,11 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
             return
 
         cmd = parts[1].strip()
-        cmd_preview = cmd[:40].replace("`", "")
+        cmd_preview = InputSanitizer.redact_secrets(cmd)[:40].replace("`", "")
         status_msg = bot.reply_to(message, f"⚙️ *Executing:* `{cmd_preview}...`", parse_mode="Markdown")
 
         try:
-            argv = shlex.split(cmd)
-            argv = InputSanitizer.validate_arg_vector(argv)
+            argv = SecureCommandExecutor.parse_command_string(cmd, reject_shell_operators=True)
         except (ValueError, SecurityValidationError) as exc:
             bot.edit_message_text(
                 f"🚫 *Rejected unsafe/invalid command:* `{str(exc)}`",
@@ -98,17 +95,29 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
             return
 
         try:
-            # Execute command via centralized bounded executor (NEVER shell=True, sanitized env)
-            res = SecureCommandExecutor.run_bounded(argv, timeout=15, max_output_bytes=65536)
+            # Execute command via centralized bounded streaming executor (NEVER shell=True, sanitized env)
+            res = SecureCommandExecutor.run_bounded(
+                argv,
+                timeout=15,
+                max_output_bytes=65536,
+                source=f"telegram_sh:{user_id}",
+                raise_on_timeout=False,
+            )
+            if res["timed_out"]:
+                bot.edit_message_text("⏱️ *Execution timed out after 15 seconds.*", message.chat.id, status_msg.message_id, parse_mode="Markdown")
+                return
+
             stdout = res["stdout"]
             stderr = res["stderr"]
             return_code = res["returncode"]
 
             output = stdout if stdout else (stderr if stderr else "[Command completed with no output]")
+            if res["truncated"]:
+                output = output + "\n... [truncated]"
             # Clamp output to Telegram message limits and prevent code-fence breakout
             if len(output) > 3500:
                 output = output[:3500] + "\n... [truncated]"
-            output = output.replace("```", "'''")
+            output = InputSanitizer.redact_secrets(output).replace("```", "'''")
 
             status_icon = "✅" if return_code == 0 else f"⚠️ (exit {return_code})"
 
@@ -125,10 +134,10 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
                     f"{status_icon} *Shell Output:*\n```text\n{output}\n```",
                     parse_mode="Markdown",
                 )
-        except subprocess.TimeoutExpired:
-            bot.edit_message_text("⏱️ *Execution timed out after 15 seconds.*", message.chat.id, status_msg.message_id, parse_mode="Markdown")
+        except FileNotFoundError:
+            bot.edit_message_text("❌ *Executable not found.*", message.chat.id, status_msg.message_id, parse_mode="Markdown")
         except Exception as e:
-            bot.edit_message_text(f"❌ *Execution error:* `{str(e)}`", message.chat.id, status_msg.message_id, parse_mode="Markdown")
+            bot.edit_message_text(f"❌ *Execution error:* `{InputSanitizer.redact_secrets(str(e))}`", message.chat.id, status_msg.message_id, parse_mode="Markdown")
 
     @bot.callback_query_handler(func=lambda call: call.data and call.data.startswith("sh_"))
     def handle_shell_callbacks(call):
@@ -210,7 +219,7 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
         elif data == "sh_clear_buf":
             try:
                 repo = ExecutionLogRepository()
-                repo._db.execute_query("DELETE FROM execution_logs WHERE timestamp < strftime('%s', 'now', '-1 day');")
+                repo._db.execute_update("DELETE FROM execution_logs WHERE timestamp < strftime('%s', 'now', '-1 day');")
                 bot.send_message(chat_id, "🧹 *Terminal & log buffers older than 24h cleared.*", parse_mode="Markdown")
             except Exception as ex:
                 bot.send_message(chat_id, f"🧹 Buffer cleared: {ex}", parse_mode="Markdown")

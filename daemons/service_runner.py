@@ -9,12 +9,11 @@ import os
 import sys
 import signal
 import logging
-import subprocess
 from typing import Optional
 
 from daemons.notification_daemon import NotificationInterceptorDaemon
 from daemons.routine_engine import RoutineScheduler
-from core.command_executor import IS_TERMUX
+from core.command_executor import IS_TERMUX, SecureCommandExecutor
 
 logger = logging.getLogger("VoidAdvancedCore.ServiceRunner")
 
@@ -50,7 +49,12 @@ class SystemDaemonSupervisor:
 
         if IS_TERMUX:
             try:
-                subprocess.run(["termux-wake-lock"], capture_output=True, timeout=5)
+                SecureCommandExecutor.run_bounded(
+                    ["termux-wake-lock"],
+                    timeout=5,
+                    max_output_bytes=4096,
+                    source="daemon_wake_lock",
+                )
                 self._wake_lock_acquired = True
                 logger.info("Acquired Termux CPU wake-lock.")
             except Exception as e:
@@ -60,7 +64,12 @@ class SystemDaemonSupervisor:
         """Releases Android CPU wake-lock."""
         if IS_TERMUX and self._wake_lock_acquired:
             try:
-                subprocess.run(["termux-wake-unlock"], capture_output=True, timeout=5)
+                SecureCommandExecutor.run_bounded(
+                    ["termux-wake-unlock"],
+                    timeout=5,
+                    max_output_bytes=4096,
+                    source="daemon_wake_lock",
+                )
                 self._wake_lock_acquired = False
                 logger.info("Released Termux CPU wake-lock.")
             except Exception as e:
