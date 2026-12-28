@@ -1,0 +1,60 @@
+name: Daemon Soak Test
+
+on:
+  schedule:
+    # Weekly unattended soak run (Sunday 02:00 UTC)
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      duration_seconds:
+        description: "Soak duration in seconds (86400 = 24 hours)"
+        required: false
+        default: "86400"
+      cycle_interval:
+        description: "Sleep interval between simulated workload cycles (seconds)"
+        required: false
+        default: "1.0"
+      sample_interval:
+        description: "Health telemetry sampling interval (seconds)"
+        required: false
+        default: "300.0"
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    # Note: GitHub-hosted runner job max is 6h; override duration_seconds for full 24h on self-hosted runners.
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt
+
+      - name: Run soak benchmark
+        env:
+          DURATION: ${{ github.event.inputs.duration_seconds || '14400' }}
+          CYCLE_INTERVAL: ${{ github.event.inputs.cycle_interval || '1.0' }}
+          SAMPLE_INTERVAL: ${{ github.event.inputs.sample_interval || '300.0' }}
+        run: |
+          python3 -m benchmarks.soak_test \
+            --duration-seconds "$DURATION" \
+            --cycle-interval "$CYCLE_INTERVAL" \
+            --sample-interval "$SAMPLE_INTERVAL" \
+            --format json \
+            --output soak_report.json
+
+      - name: Upload soak benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daemon-soak-report
+          path: soak_report.json
