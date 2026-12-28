@@ -8,6 +8,7 @@ Includes interactive CLI & Telegram setup wizards with hardware RAM auto-detecti
 
 import os
 import sys
+import hmac
 import time
 import shutil
 import hashlib
@@ -15,6 +16,8 @@ import logging
 from typing import Dict, Any, List, Optional, Callable, Tuple
 
 import requests
+
+from security.sanitizer import InputSanitizer
 
 logger = logging.getLogger("VoidAdvancedCore.ModelManager")
 
@@ -37,6 +40,9 @@ MODEL_CATALOG: Dict[str, Dict[str, Any]] = {
         "min_ram_mb": 512,
         "url": "https://huggingface.co/HuggingFaceTB/SmolLM-135M-Instruct-GGUF/resolve/main/smollm-135m-instruct-q4_k_m.gguf",
         "sha256": None,
+        "checksum_source": None,
+        "integrity_status": "unverified",
+        "integrity_note": "Upstream Hugging Face repo returned HTTP 401 during audit; supply expected_sha256 to install.",
     },
     "needle-compact": {
         "name": "Needle-Edge-Vector-Weights",
@@ -47,46 +53,57 @@ MODEL_CATALOG: Dict[str, Dict[str, Any]] = {
         "min_ram_mb": 256,
         "url": "https://raw.githubusercontent.com/ashishsinghbora/void/main/models/needle-compact.bin",
         "sha256": None,
+        "checksum_source": None,
+        "integrity_status": "unverified",
+        "integrity_note": "Upstream artifact returned HTTP 404 during audit; supply expected_sha256 to install.",
     },
     "qwen-0.5b": {
         "name": "Qwen2.5-0.5B-Instruct-Q4",
         "tier": "Balanced Edge (< 380MB RAM)",
         "description": "Balanced reasoning edge model with tool calling abilities",
         "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        "size_mb": 350.0,
+        "size_mb": 468.6,
         "min_ram_mb": 1500,
         "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        "sha256": None,
+        "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+        "checksum_source": "https://huggingface.co/api/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/main (LFS oid, verified 2026-12-28)",
+        "integrity_status": "verified",
     },
     "llama-3.2-1b": {
         "name": "Llama-3.2-1B-Instruct-Q4",
         "tier": "Performance 1B (~850MB RAM)",
         "description": "Meta Llama 3.2 1B instruction-tuned conversational agent",
         "filename": "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-        "size_mb": 850.0,
+        "size_mb": 770.3,
         "min_ram_mb": 2500,
         "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-        "sha256": None,
+        "sha256": "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+        "checksum_source": "https://huggingface.co/api/models/bartowski/Llama-3.2-1B-Instruct-GGUF/tree/main (LFS oid, verified 2026-12-28)",
+        "integrity_status": "verified",
     },
     "smollm2-1.7b": {
         "name": "SmolLM2-1.7B-Instruct-Q4",
         "tier": "Advanced Edge (~1.1GB RAM)",
         "description": "Hugging Face SmolLM2 1.7B capable reasoning and reasoning model",
         "filename": "smollm2-1.7b-instruct-q4_k_m.gguf",
-        "size_mb": 1050.0,
+        "size_mb": 1006.7,
         "min_ram_mb": 3500,
         "url": "https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF/resolve/main/smollm2-1.7b-instruct-q4_k_m.gguf",
-        "sha256": None,
+        "sha256": "decd2598bc2c8ed08c19adc3c8fdd461ee19ed5708679d1c54ef54a5a30d4f33",
+        "checksum_source": "https://huggingface.co/api/models/HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF/tree/main (LFS oid, verified 2026-12-28)",
+        "integrity_status": "verified",
     },
     "qwen2.5-1.5b": {
         "name": "Qwen2.5-1.5B-Instruct-Q4",
         "tier": "Advanced Reasoning (~1.2GB RAM)",
         "description": "Deep multi-step reasoning and mobile instruction following",
         "filename": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        "size_mb": 1150.0,
+        "size_mb": 1065.6,
         "min_ram_mb": 4000,
         "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        "sha256": None,
+        "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        "checksum_source": "https://huggingface.co/api/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/tree/main (LFS oid, verified 2026-12-28)",
+        "integrity_status": "verified",
     },
 }
 
@@ -298,14 +315,60 @@ class ModelManager:
             }
         return result
 
+    @staticmethod
+    def compute_file_sha256(file_path: str, chunk_size: int = 65536) -> str:
+        """Computes SHA-256 digest incrementally without loading the full model into RAM."""
+        hasher = hashlib.sha256()
+        with open(file_path, "rb") as f:
+            while chunk := f.read(chunk_size):
+                hasher.update(chunk)
+        return hasher.hexdigest()
+
+    def verify_model_integrity(
+        self,
+        model_id: str,
+        file_path: Optional[str] = None,
+        expected_sha256: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Verifies a local model file against its pinned or supplied SHA-256 digest."""
+        meta = MODEL_CATALOG.get(model_id)
+        if not meta and not file_path:
+            return {"verified": False, "error": f"Unknown model '{model_id}'."}
+
+        target = file_path or os.path.join(self._models_dir, meta["filename"])
+        if not os.path.isfile(target):
+            return {"verified": False, "error": f"Model file not found: '{target}'."}
+
+        expected = expected_sha256 or (meta.get("sha256") if meta else None)
+        if not expected:
+            return {
+                "verified": False,
+                "status": "unverified",
+                "error": f"No authoritative SHA-256 digest registered for '{model_id}'.",
+            }
+
+        computed = self.compute_file_sha256(target)
+        matched = hmac.compare_digest(computed.lower(), expected.strip().lower())
+        return {
+            "verified": matched,
+            "status": "verified" if matched else "mismatch",
+            "expected_sha256": expected.strip().lower(),
+            "computed_sha256": computed,
+            "checksum_source": (meta.get("checksum_source") if meta and not expected_sha256 else "caller_pinned"),
+        }
+
     def download_model(
         self,
         model_id: str,
         progress_callback: Optional[Callable[[int, int, float, float], None]] = None,
         timeout: int = 60,
+        expected_sha256: Optional[str] = None,
+        allow_unverified: bool = False,
     ) -> Dict[str, Any]:
         """
-        Streams download of specified model with SHA256 validation and progress updates.
+        Streams download of specified model with incremental SHA-256 integrity
+        verification and atomic replacement. Refuses unverified models unless
+        a pinned `expected_sha256` is supplied or `allow_unverified=True`.
         """
         if model_id not in MODEL_CATALOG:
             return {
@@ -314,11 +377,32 @@ class ModelManager:
             }
 
         meta = MODEL_CATALOG[model_id]
+        pinned_sha256 = (expected_sha256 or meta.get("sha256") or "").strip().lower() or None
+        checksum_source = "caller_pinned" if expected_sha256 else meta.get("checksum_source")
+
+        if not pinned_sha256 and not allow_unverified:
+            logger.warning(
+                "Refusing download of unverified model '%s': no trusted SHA-256 checksum available.",
+                model_id,
+            )
+            return {
+                "success": False,
+                "integrity_verified": False,
+                "error": (
+                    f"Model '{model_id}' has no authoritative SHA-256 checksum registered. "
+                    "Provide expected_sha256 or explicitly set allow_unverified=True."
+                ),
+            }
+
         target_path = os.path.join(self._models_dir, meta["filename"])
-        temp_path = target_path + ".download.tmp"
+        temp_path = f"{target_path}.download.{os.getpid()}.tmp"
 
         url = meta["url"]
-        logger.info(f"Starting download of {meta['name']} from {url}...")
+        logger.info(
+            "Starting download of %s from %s...",
+            meta["name"],
+            InputSanitizer.redact_secrets(url),
+        )
 
         try:
             response = requests.get(url, stream=True, timeout=timeout)
@@ -346,27 +430,47 @@ class ModelManager:
                         pct = round((downloaded_bytes / total_bytes * 100.0) if total_bytes > 0 else 0.0, 1)
                         progress_callback(downloaded_bytes, total_bytes, pct, speed_kbps)
                         last_callback_time = now
+                f.flush()
+                os.fsync(f.fileno())
 
             computed_sha256 = sha256_hash.hexdigest()
 
-            # Verify checksum if one was registered
-            expected_sha256 = meta.get("sha256")
-            if expected_sha256 and computed_sha256.lower() != expected_sha256.lower():
-                if os.path.exists(temp_path):
-                    os.remove(temp_path)
-                return {
-                    "success": False,
-                    "error": f"SHA256 checksum mismatch! Expected: {expected_sha256}, Got: {computed_sha256}",
-                }
+            # Verify digest before touching any existing working model file
+            if pinned_sha256:
+                if not hmac.compare_digest(computed_sha256.lower(), pinned_sha256):
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+                    logger.error(
+                        "SHA-256 verification FAILED for model '%s' (expected=%s, got=%s). Temp file removed.",
+                        model_id,
+                        pinned_sha256,
+                        computed_sha256,
+                    )
+                    return {
+                        "success": False,
+                        "integrity_verified": False,
+                        "error": f"SHA256 checksum mismatch! Expected: {pinned_sha256}, Got: {computed_sha256}",
+                    }
+                integrity_verified = True
+            else:
+                logger.warning(
+                    "Model '%s' downloaded WITHOUT checksum verification (allow_unverified=True).",
+                    model_id,
+                )
+                integrity_verified = False
 
-            # Atomic rename from .tmp to final path
-            if os.path.exists(target_path):
-                os.remove(target_path)
-            os.rename(temp_path, target_path)
+            # Atomic replacement (preserves existing model if any prior step failed)
+            os.replace(temp_path, target_path)
 
             raw_size = os.path.getsize(target_path)
             file_size_mb = max(0.01, round(raw_size / (1024.0 * 1024.0), 2)) if raw_size > 0 else 0.0
-            logger.info(f"Model {meta['name']} downloaded successfully to {target_path} ({file_size_mb} MB).")
+            logger.info(
+                "Model %s installed at %s (%.2f MB, verified=%s).",
+                meta["name"],
+                target_path,
+                file_size_mb,
+                integrity_verified,
+            )
 
             # Auto-set as active model
             self.set_active_model(model_id)
@@ -377,10 +481,16 @@ class ModelManager:
                 "path": target_path,
                 "size_mb": file_size_mb,
                 "sha256": computed_sha256,
+                "integrity_verified": integrity_verified,
+                "checksum_source": checksum_source if integrity_verified else None,
             }
 
         except Exception as e:
-            logger.error(f"Download failed for model '{model_id}': {e}")
+            logger.error(
+                "Download failed for model '%s': %s",
+                model_id,
+                InputSanitizer.redact_secrets(str(e)),
+            )
             if os.path.exists(temp_path):
                 try:
                     os.remove(temp_path)
@@ -388,7 +498,8 @@ class ModelManager:
                     pass
             return {
                 "success": False,
-                "error": str(e),
+                "integrity_verified": False,
+                "error": InputSanitizer.redact_secrets(str(e)),
             }
 
     def check_ram_available(self, model_id: str) -> Tuple[bool, int, int]:

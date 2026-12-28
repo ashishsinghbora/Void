@@ -60,10 +60,16 @@ def test_model_manager_mock_download():
         def on_progress(downloaded, total, pct, speed):
             progress_records.append((downloaded, total, pct))
 
+        import hashlib
         with patch("requests.get", return_value=mock_response):
-            res = mm.download_model("smollm-135m", progress_callback=on_progress)
+            res = mm.download_model(
+                "smollm-135m",
+                progress_callback=on_progress,
+                expected_sha256=hashlib.sha256(mock_content).hexdigest(),
+            )
 
         assert res["success"] is True
+        assert res["integrity_verified"] is True
         assert os.path.exists(res["path"])
         assert res["size_mb"] > 0
         assert len(progress_records) > 0
