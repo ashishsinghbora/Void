@@ -154,7 +154,7 @@ class ToolRegistry:
         return self._tools.get(name)
 
     def execute(self, name: str, **kwargs: Any) -> ToolExecutionResult:
-        """Dispatches execution to registered strategy."""
+        """Dispatches execution to registered strategy, forwarding optional timeout when supported."""
         strategy = self.get(name)
         if not strategy:
             return ToolExecutionResult(
@@ -163,6 +163,18 @@ class ToolRegistry:
                 error=f"Tool '{name}' is not registered in ToolRegistry.",
                 duration_ms=0,
             )
+        if "timeout" in kwargs:
+            import inspect
+            try:
+                sig = inspect.signature(strategy.execute)
+                accepts_timeout = (
+                    "timeout" in sig.parameters
+                    or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+                )
+            except (TypeError, ValueError):
+                accepts_timeout = False
+            if not accepts_timeout:
+                kwargs = {k: v for k, v in kwargs.items() if k != "timeout"}
         return strategy.run_safe(**kwargs)
 
     def list_tools(self) -> List[Dict[str, Any]]:
