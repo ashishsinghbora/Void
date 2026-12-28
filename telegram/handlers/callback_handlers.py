@@ -44,11 +44,36 @@ def register_callback_handlers(bot: Any, controller: Any) -> None:
         chat_id = call.message.chat.id
         message_id = call.message.message_id
 
-        if not controller._is_authorized(user_id):
-            bot.answer_callback_query(call.id, "Unauthorized access denied.", show_alert=True)
+        if not controller._is_authorized(user_id, capability="status.read"):
+            bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
             return
 
         data = call.data
+
+        # Enforce capability-specific RBAC for sensitive callbacks
+        _callback_caps = {
+            "cb_torch": "device.control",
+            "cb_photo": "device.control",
+            "cb_screenshot": "device.control",
+            "cb_clean": "device.control",
+            "cb_vault_backup": "vault.write",
+            "cb_logs": "logs.read",
+            "cb_devices": "device.read",
+            "cb_vault": "vault.read",
+            "cb_vault_status": "vault.read",
+            "cb_vault_files": "vault.read",
+        }
+        required_cap = _callback_caps.get(data)
+        if not required_cap:
+            if data.startswith("setting_toggle:"):
+                required_cap = "security.configure"
+            elif data.startswith(("plugin_install:", "plugin_remove:")):
+                required_cap = "extensions.manage"
+            elif data.startswith("app_launch:"):
+                required_cap = "device.control"
+        if required_cap and not controller._is_authorized(user_id, capability=required_cap):
+            bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+            return
 
         # ----------------------------------------------------------------------
         # Quick Hardware Actions

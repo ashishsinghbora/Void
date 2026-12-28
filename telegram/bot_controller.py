@@ -24,6 +24,7 @@ from extensions.manager import global_extension_manager
 
 from telegram.database.db_manager import global_bot_db
 from telegram.database.models import UserRole, UserTier
+from telegram.middleware.auth import AuthenticationMiddleware, ACCESS_DENIED_MESSAGE
 from telegram.handlers import register_all_handlers
 from telegram.utils.safe_telegram import safe_send_message
 
@@ -45,6 +46,8 @@ class AuthenticatedTelegramController:
     __slots__ = (
         "_token",
         "_admin_ids",
+        "_owner_ids",
+        "_auth",
         "_rate_limiter",
         "_session_manager",
         "_bot",
@@ -55,11 +58,22 @@ class AuthenticatedTelegramController:
         self,
         token: str,
         admin_ids: Optional[Set[int]] = None,
+        owner_ids: Optional[Set[int]] = None,
         rate_limit_capacity: int = 5,
         session_timeout_seconds: int = 900,
     ):
         self._token = token
-        self._admin_ids = admin_ids if admin_ids is not None else self._load_admin_ids()
+        self._admin_ids = set(admin_ids) if admin_ids is not None else self._load_admin_ids()
+        if owner_ids is not None:
+            self._owner_ids = set(owner_ids)
+        else:
+            env_owners = AuthenticationMiddleware._load_owner_ids()
+            self._owner_ids = env_owners if env_owners else set(self._admin_ids)
+        self._auth = AuthenticationMiddleware(
+            db=global_bot_db,
+            admin_ids=self._admin_ids,
+            owner_ids=self._owner_ids,
+        )
         self._rate_limiter = TokenBucketRateLimiter(rate_per_second=0.5, capacity=rate_limit_capacity)
         self._session_manager = SessionTimeoutManager(timeout_seconds=session_timeout_seconds)
         self._bot = None
@@ -82,32 +96,26 @@ class AuthenticatedTelegramController:
                 ids.add(int(clean))
         return ids
 
-    def _is_authorized(self, user_id: int) -> bool:
-        """Verifies if user ID matches whitelisted administrator (fail-closed by default)."""
-        if not self._admin_ids:
-            allow_auto = os.environ.get("VOID_ALLOW_AUTO_ADMIN", "0").strip().lower() in ("1", "true", "yes")
-            if not allow_auto:
-                logger.error(
-                    f"Rejected Telegram user {user_id}: ADMIN_TELEGRAM_ID is not configured. "
-                    "Set ADMIN_TELEGRAM_ID (or run 'void setup-bot')."
-                )
-                return False
-            logger.warning(f"VOID_ALLOW_AUTO_ADMIN=1: pairing first caller {user_id} as administrator.")
-            self._admin_ids.add(user_id)
-            os.environ["ADMIN_TELEGRAM_ID"] = str(user_id)
-            if not self._token.startswith("123456789:AAG_mock"):
-                try:
-                    from core.bot_setup import TelegramSetupWizard
-                    TelegramSetupWizard.save_configuration(self._token, user_id)
-                except Exception:
-                    pass
-            global_bot_db.get_or_create_user(telegram_id=user_id, default_role=UserRole.ADMIN)
-            return True
+    def authorize(self, user_id: int, capability: str = "status.read") -> bool:
+        """Centralized server-side RBAC authorization check (fail-closed)."""
+        if not self._owner_ids and not self._admin_ids:
+            logger.error(
+                "Rejected Telegram request: VOID_OWNER_ID / ADMIN_TELEGRAM_ID is not configured."
+            )
+            return False
+        if not self._auth.has_permission(user_id, capability):
+            return False
+        if user_id in self._owner_ids or user_id in self._admin_ids:
+            self._auth.authenticate_user(user_id)
+        return True
 
-        is_auth = user_id in self._admin_ids
-        if is_auth:
-            global_bot_db.get_or_create_user(telegram_id=user_id, default_role=UserRole.ADMIN)
-        return is_auth
+    def _is_authorized(self, user_id: int, capability: str = "status.read") -> bool:
+        """Verifies user authorization via centralized RBAC (fail-closed when unconfigured)."""
+        return self.authorize(user_id, capability=capability)
+
+    def get_denied_message(self) -> str:
+        """Returns generic access-denied response text."""
+        return ACCESS_DENIED_MESSAGE
 
     def get_main_keyboard(self) -> Any:
         """Constructs Level 1: Root Control Center keyboard (15 categories in 2-column layout)."""

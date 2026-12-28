@@ -70,11 +70,19 @@ def register_security_handlers(bot: Any, controller: Any) -> None:
         chat_id = call.message.chat.id
         message_id = call.message.message_id
 
-        if not controller._is_authorized(user_id):
-            bot.answer_callback_query(call.id, "Unauthorized.", show_alert=True)
+        if not controller._is_authorized(user_id, capability="status.read"):
+            bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
             return
 
         data = call.data
+        if data in ("sec_wifi_toggle", "sec_data_toggle", "sec_airplane_toggle"):
+            if not controller._is_authorized(user_id, capability="security.configure"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
+        elif data == "sec_gps":
+            if not controller._is_authorized(user_id, capability="device.control"):
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+                return
         bot.answer_callback_query(call.id)
 
         if data in ("cb_security", "menu_security"):

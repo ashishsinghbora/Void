@@ -104,26 +104,52 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
         )
         safe_reply(bot, message, text, reply_markup=controller.get_main_keyboard(), parse_mode="Markdown")
 
+    @bot.message_handler(commands=["role", "set_role"])
+    def handle_role_command(message):
+        user_id = message.from_user.id
+        if not controller._is_authorized(user_id, capability="users.manage"):
+            safe_reply(bot, message, "Access denied.")
+            return
+        parts = message.text.strip().split()
+        if len(parts) < 3 or not parts[1].isdigit():
+            safe_reply(bot, message, "Usage: `/set_role <telegram_id> <OWNER|ADMIN|OPERATOR|VIEWER>`", parse_mode="Markdown")
+            return
+        target_id = int(parts[1])
+        try:
+            new_role = UserRole.from_value(parts[2])
+        except ValueError:
+            safe_reply(bot, message, "Invalid role. Allowed: OWNER, ADMIN, OPERATOR, VIEWER.")
+            return
+        ok, msg = controller._auth.set_user_role(user_id, target_id, new_role, reason="telegram_command")
+        safe_reply(bot, message, msg if ok else "Access denied.")
+
     @bot.message_handler(commands=["ssh"])
     def handle_ssh_command(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
-            return
         parts = message.text.strip().split()
         from modules.terminal_service import global_terminal_service
 
         if len(parts) >= 3 and parts[1].lower() in ("setpass", "pass", "password"):
+            if not controller._is_authorized(user_id, capability="credentials.manage"):
+                safe_reply(bot, message, "Access denied.")
+                return
             new_pwd = parts[2].strip()
             res = global_terminal_service.set_ssh_password(new_pwd)
             safe_reply(bot, message, res.get("message", str(res)), parse_mode="Markdown")
             return
 
-        if len(parts) > 1:
+        if len(parts) > 1 and parts[1].lower() in ("start", "up", "on", "stop", "down", "off"):
+            if not controller._is_authorized(user_id, capability="daemon.shutdown"):
+                safe_reply(bot, message, "Access denied.")
+                return
             action = parts[1].lower()
             if action in ("start", "up", "on"):
                 global_terminal_service.start_ssh()
-            elif action in ("stop", "down", "off"):
+            else:
                 global_terminal_service.stop_ssh()
+        elif not controller._is_authorized(user_id, capability="status.read"):
+            safe_reply(bot, message, "Access denied.")
+            return
         card = global_terminal_service.get_connection_card()
         safe_reply(bot, message, card, parse_mode="Markdown")
 
@@ -209,7 +235,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["run_script", "exec_script"])
     def handle_run_script(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="script.execute"):
+            safe_reply(bot, message, "Access denied.")
             return
         parts = message.text.strip().split(maxsplit=1)
         if len(parts) < 2:
@@ -238,10 +265,12 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["ram"])
     def handle_ram_command(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        parts = message.text.strip().split()
+        cap = "security.configure" if len(parts) >= 2 else "status.read"
+        if not controller._is_authorized(user_id, capability=cap):
+            safe_reply(bot, message, "Access denied.")
             return
         from config.settings import global_config
-        parts = message.text.strip().split()
         if len(parts) >= 2:
             val_str = parts[-1]
             try:
@@ -349,7 +378,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["torch"])
     def handle_torch(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         controller._torch_on = not controller._torch_on
         global_tool_registry.execute("set_torch", on=controller._torch_on)
@@ -404,7 +434,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["download"])
     def handle_download(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="models.manage"):
+            safe_reply(bot, message, "Access denied.")
             return
 
         parts = message.text.strip().split()
@@ -450,14 +481,16 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["photo"])
     def handle_photo(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         controller._execute_photo_capture(message.chat.id)
 
     @bot.message_handler(commands=["clean"])
     def handle_clean(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         res = global_tool_registry.execute("clean_system", dry_run=False)
         summary = res.output.get("summary", "Cleaned") if isinstance(res.output, dict) else str(res.output)
@@ -469,7 +502,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["tap"])
     def handle_tap(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         parts = message.text.strip().split()
         if len(parts) < 3:
@@ -485,7 +519,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["swipe"])
     def handle_swipe(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         parts = message.text.strip().split()
         if len(parts) < 5:
@@ -502,7 +537,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["type", "input"])
     def handle_type(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         parts = message.text.strip().split(maxsplit=1)
         if len(parts) < 2:
@@ -515,7 +551,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["key", "keyevent"])
     def handle_keyevent(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         parts = message.text.strip().split()
         if len(parts) < 2:
@@ -528,7 +565,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["screenshot", "screen"])
     def handle_screenshot(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
         res = global_tool_registry.execute("capture_screen")
         if res.success:
@@ -595,7 +633,8 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["ai", "chat", "ask", "void"])
     def handle_ai_chat_command(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
+            safe_reply(bot, message, "Access denied.")
             return
 
         parts = message.text.strip().split(maxsplit=1)
@@ -685,8 +724,9 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
     def handle_generic_query(message):
         user_id = message.from_user.id
 
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="device.control"):
             logger.warning(f"Blocked unauthorized command execution from user_id: {user_id}")
+            safe_reply(bot, message, "Access denied.")
             return
 
         # Determine user tier for tiered rate limiting

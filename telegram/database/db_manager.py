@@ -150,9 +150,31 @@ def _bot_migration_v2(conn: sqlite3.Connection) -> None:
     )
 
 
+def _bot_migration_v3_rbac(conn: sqlite3.Connection) -> None:
+    execute_statements(
+        conn,
+        [
+            "UPDATE users SET role = 'VIEWER' WHERE UPPER(role) = 'USER'",
+            """
+            CREATE TABLE IF NOT EXISTS role_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_id INTEGER NOT NULL,
+                target_id INTEGER NOT NULL,
+                old_role TEXT,
+                new_role TEXT NOT NULL,
+                reason TEXT DEFAULT '',
+                timestamp REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_role_audit_target ON role_audit_log(target_id, timestamp DESC)",
+        ],
+    )
+
+
 BOT_DB_MIGRATIONS: List[Migration] = [
     Migration(version=1, name="initial_bot_schema", up=_bot_migration_v1, description="Core Telegram bot tables and indexes"),
     Migration(version=2, name="add_bot_lookup_indexes", up=_bot_migration_v2, description="Session expiry and vault chronological indexes"),
+    Migration(version=3, name="add_rbac_roles_and_audit", up=_bot_migration_v3_rbac, description="Migrate legacy USER role to VIEWER and add role audit table"),
 ]
 
 
@@ -228,7 +250,7 @@ class BotDatabaseManager:
                     username=row["username"],
                     first_name=row["first_name"],
                     tier=UserTier(row["tier"]),
-                    role=UserRole(row["role"]),
+                    role=UserRole.from_value(row["role"]),
                     created_at=row["created_at"],
                     last_active_at=row["last_active_at"],
                 )
@@ -274,10 +296,54 @@ class BotDatabaseManager:
             username=row["username"],
             first_name=row["first_name"],
             tier=UserTier(row["tier"]),
-            role=UserRole(row["role"]),
+            role=UserRole.from_value(row["role"]),
             created_at=row["created_at"],
             last_active_at=row["last_active_at"],
         )
+
+    def update_user_role(
+        self,
+        telegram_id: int,
+        role: UserRole,
+        actor_id: Optional[int] = None,
+        reason: str = "",
+    ) -> bool:
+        """Persists a user's RBAC role and records an audit trail entry atomically."""
+        target_role = UserRole.from_value(role.value if isinstance(role, UserRole) else str(role))
+        conn = self._get_connection()
+        with self._lock:
+            cur = conn.cursor()
+            cur.execute("SELECT role FROM users WHERE telegram_id = ?", (telegram_id,))
+            row = cur.fetchone()
+            if not row:
+                return False
+            old_role = row["role"]
+            cur.execute("UPDATE users SET role = ? WHERE telegram_id = ?", (target_role.value, telegram_id))
+            cur.execute(
+                """
+                INSERT INTO role_audit_log (actor_id, target_id, old_role, new_role, reason, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (int(actor_id if actor_id is not None else 0), int(telegram_id), old_role, target_role.value, str(reason)[:256], time.time()),
+            )
+            conn.commit()
+            return True
+
+    def get_role_audit_log(self, limit: int = 50, target_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Returns recent role change audit records."""
+        conn = self._get_connection()
+        cur = conn.cursor()
+        if target_id is not None:
+            cur.execute(
+                "SELECT * FROM role_audit_log WHERE target_id = ? ORDER BY timestamp DESC LIMIT ?",
+                (int(target_id), int(limit)),
+            )
+        else:
+            cur.execute(
+                "SELECT * FROM role_audit_log ORDER BY timestamp DESC LIMIT ?",
+                (int(limit),),
+            )
+        return [dict(r) for r in cur.fetchall()]
 
     def update_user_tier(self, telegram_id: int, tier: UserTier) -> bool:
         conn = self._get_connection()

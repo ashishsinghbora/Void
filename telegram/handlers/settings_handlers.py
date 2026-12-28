@@ -70,7 +70,8 @@ def register_settings_handlers(bot: Any, controller: Any) -> None:
     @bot.message_handler(commands=["settings"])
     def handle_settings(message):
         user_id = message.from_user.id
-        if not controller._is_authorized(user_id):
+        if not controller._is_authorized(user_id, capability="security.configure"):
+            bot.reply_to(message, "Access denied.")
             return
 
         settings = global_bot_db.get_user_settings(user_id)
