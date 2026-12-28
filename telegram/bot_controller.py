@@ -25,6 +25,7 @@ from extensions.manager import global_extension_manager
 from telegram.database.db_manager import global_bot_db
 from telegram.database.models import UserRole, UserTier
 from telegram.middleware.auth import AuthenticationMiddleware, ACCESS_DENIED_MESSAGE
+from telegram.services.session_service import SessionService
 from telegram.handlers import register_all_handlers
 from telegram.utils.safe_telegram import safe_send_message
 
@@ -48,6 +49,7 @@ class AuthenticatedTelegramController:
         "_admin_ids",
         "_owner_ids",
         "_auth",
+        "_sessions",
         "_rate_limiter",
         "_session_manager",
         "_bot",
@@ -76,6 +78,12 @@ class AuthenticatedTelegramController:
         )
         self._rate_limiter = TokenBucketRateLimiter(rate_per_second=0.5, capacity=rate_limit_capacity)
         self._session_manager = SessionTimeoutManager(timeout_seconds=session_timeout_seconds)
+        self._sessions = SessionService(
+            db=global_bot_db,
+            auth=self._auth,
+            timeout_manager=self._session_manager,
+            ttl_seconds=session_timeout_seconds,
+        )
         self._bot = None
         self._torch_on = False
 

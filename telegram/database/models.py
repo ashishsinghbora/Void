@@ -93,6 +93,9 @@ class UserSession:
     expires_at: float = 0.0
     last_activity: float = 0.0
     state_json: str = "{}"
+    revoked_at: Optional[float] = None
+    revoked_by: Optional[int] = None
+    client_label: str = "telegram"
 
     def __post_init__(self):
         now = time.time()
@@ -102,6 +105,14 @@ class UserSession:
             self.last_activity = now
         if not self.expires_at:
             self.expires_at = now + 86400  # Default 24h
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    def is_active(self, now: Optional[float] = None) -> bool:
+        ts = time.time() if now is None else now
+        return self.revoked_at is None and self.expires_at > ts
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)

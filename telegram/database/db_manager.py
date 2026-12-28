@@ -23,7 +23,7 @@ from telegram.database.models import (
     UserSettings,
     VaultFile,
 )
-from storage.migrations import Migration, MigrationRunner, execute_statements
+from storage.migrations import Migration, MigrationRunner, execute_statements, table_has_column
 
 logger = logging.getLogger("VoidTelegram.Database")
 
@@ -171,10 +171,38 @@ def _bot_migration_v3_rbac(conn: sqlite3.Connection) -> None:
     )
 
 
+def _bot_migration_v4_sessions(conn: sqlite3.Connection) -> None:
+    if not table_has_column(conn, "user_sessions", "revoked_at"):
+        conn.execute("ALTER TABLE user_sessions ADD COLUMN revoked_at REAL")
+    if not table_has_column(conn, "user_sessions", "revoked_by"):
+        conn.execute("ALTER TABLE user_sessions ADD COLUMN revoked_by INTEGER")
+    if not table_has_column(conn, "user_sessions", "client_label"):
+        conn.execute("ALTER TABLE user_sessions ADD COLUMN client_label TEXT NOT NULL DEFAULT 'telegram'")
+    execute_statements(
+        conn,
+        [
+            """
+            CREATE TABLE IF NOT EXISTS session_audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_id INTEGER NOT NULL,
+                target_user_id INTEGER,
+                session_id TEXT,
+                action TEXT NOT NULL,
+                reason TEXT DEFAULT '',
+                timestamp REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_session_audit_ts ON session_audit_log(timestamp DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_sessions_revoked ON user_sessions(revoked_at, expires_at)",
+        ],
+    )
+
+
 BOT_DB_MIGRATIONS: List[Migration] = [
     Migration(version=1, name="initial_bot_schema", up=_bot_migration_v1, description="Core Telegram bot tables and indexes"),
     Migration(version=2, name="add_bot_lookup_indexes", up=_bot_migration_v2, description="Session expiry and vault chronological indexes"),
     Migration(version=3, name="add_rbac_roles_and_audit", up=_bot_migration_v3_rbac, description="Migrate legacy USER role to VIEWER and add role audit table"),
+    Migration(version=4, name="add_session_revocation_and_audit", up=_bot_migration_v4_sessions, description="Add session revocation columns and audit log table"),
 ]
 
 
@@ -449,16 +477,42 @@ class BotDatabaseManager:
     # -------------------------------------------------------------------------
     # Session Operations
     # -------------------------------------------------------------------------
+    @staticmethod
+    def _row_to_session(row: sqlite3.Row) -> UserSession:
+        keys = set(row.keys())
+        return UserSession(
+            session_id=row["session_id"],
+            user_id=row["user_id"],
+            created_at=row["created_at"],
+            expires_at=row["expires_at"],
+            last_activity=row["last_activity"],
+            state_json=row["state_json"],
+            revoked_at=row["revoked_at"] if "revoked_at" in keys else None,
+            revoked_by=row["revoked_by"] if "revoked_by" in keys else None,
+            client_label=row["client_label"] if "client_label" in keys else "telegram",
+        )
+
     def create_session(self, session: UserSession) -> None:
         conn = self._get_connection()
         with self._lock:
             cur = conn.cursor()
             cur.execute(
                 """
-                INSERT OR REPLACE INTO user_sessions (session_id, user_id, created_at, expires_at, last_activity, state_json)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT OR REPLACE INTO user_sessions
+                    (session_id, user_id, created_at, expires_at, last_activity, state_json, revoked_at, revoked_by, client_label)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (session.session_id, session.user_id, session.created_at, session.expires_at, session.last_activity, session.state_json),
+                (
+                    session.session_id,
+                    session.user_id,
+                    session.created_at,
+                    session.expires_at,
+                    session.last_activity,
+                    session.state_json,
+                    session.revoked_at,
+                    session.revoked_by,
+                    session.client_label,
+                ),
             )
             conn.commit()
 
@@ -469,21 +523,133 @@ class BotDatabaseManager:
         row = cur.fetchone()
         if not row:
             return None
-        return UserSession(
-            session_id=row["session_id"],
-            user_id=row["user_id"],
-            created_at=row["created_at"],
-            expires_at=row["expires_at"],
-            last_activity=row["last_activity"],
-            state_json=row["state_json"],
-        )
+        return self._row_to_session(row)
 
-    def touch_session(self, session_id: str) -> None:
+    def touch_session(self, session_id: str) -> bool:
+        now = time.time()
         conn = self._get_connection()
         with self._lock:
             cur = conn.cursor()
-            cur.execute("UPDATE user_sessions SET last_activity = ? WHERE session_id = ?", (time.time(), session_id))
+            cur.execute(
+                """
+                UPDATE user_sessions
+                SET last_activity = ?
+                WHERE session_id = ? AND revoked_at IS NULL AND expires_at > ?
+                """,
+                (now, session_id, now),
+            )
             conn.commit()
+            return cur.rowcount > 0
+
+    def list_active_sessions(
+        self,
+        user_id: Optional[int] = None,
+        now: Optional[float] = None,
+    ) -> List[UserSession]:
+        ts = time.time() if now is None else now
+        conn = self._get_connection()
+        cur = conn.cursor()
+        if user_id is not None:
+            cur.execute(
+                """
+                SELECT * FROM user_sessions
+                WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+                ORDER BY last_activity DESC
+                """,
+                (int(user_id), ts),
+            )
+        else:
+            cur.execute(
+                """
+                SELECT * FROM user_sessions
+                WHERE revoked_at IS NULL AND expires_at > ?
+                ORDER BY last_activity DESC
+                """,
+                (ts,),
+            )
+        return [self._row_to_session(r) for r in cur.fetchall()]
+
+    def revoke_session(
+        self,
+        session_id: str,
+        actor_id: int,
+        reason: str = "",
+    ) -> bool:
+        now = time.time()
+        conn = self._get_connection()
+        with self._lock:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT user_id, revoked_at FROM user_sessions WHERE session_id = ?",
+                (session_id,),
+            )
+            row = cur.fetchone()
+            if not row or row["revoked_at"] is not None:
+                return False
+            target_uid = row["user_id"]
+            cur.execute(
+                "UPDATE user_sessions SET revoked_at = ?, revoked_by = ? WHERE session_id = ?",
+                (now, int(actor_id), session_id),
+            )
+            cur.execute(
+                """
+                INSERT INTO session_audit_log (actor_id, target_user_id, session_id, action, reason, timestamp)
+                VALUES (?, ?, ?, 'REVOKE', ?, ?)
+                """,
+                (int(actor_id), int(target_uid), session_id, str(reason)[:256], now),
+            )
+            conn.commit()
+            return True
+
+    def revoke_all_sessions(
+        self,
+        user_id: Optional[int] = None,
+        actor_id: int = 0,
+        reason: str = "",
+        exclude_user_ids: Optional[List[int]] = None,
+    ) -> int:
+        now = time.time()
+        conn = self._get_connection()
+        with self._lock:
+            cur = conn.cursor()
+            params: List[Any] = [now, int(actor_id)]
+            where = "revoked_at IS NULL"
+            if user_id is not None:
+                where += " AND user_id = ?"
+                params.append(int(user_id))
+            if exclude_user_ids:
+                placeholders = ",".join("?" for _ in exclude_user_ids)
+                where += f" AND user_id NOT IN ({placeholders})"
+                params.extend(int(uid) for uid in exclude_user_ids)
+            cur.execute(
+                f"UPDATE user_sessions SET revoked_at = ?, revoked_by = ? WHERE {where}",
+                tuple(params),
+            )
+            revoked_count = cur.rowcount
+            cur.execute(
+                """
+                INSERT INTO session_audit_log (actor_id, target_user_id, session_id, action, reason, timestamp)
+                VALUES (?, ?, NULL, 'REVOKE_ALL', ?, ?)
+                """,
+                (int(actor_id), int(user_id) if user_id is not None else None, f"{reason} (count={revoked_count})"[:256], now),
+            )
+            conn.commit()
+            return revoked_count
+
+    def cleanup_expired_sessions(self, now: Optional[float] = None) -> int:
+        ts = time.time() if now is None else now
+        conn = self._get_connection()
+        with self._lock:
+            cur = conn.cursor()
+            cur.execute("DELETE FROM user_sessions WHERE expires_at <= ?", (ts,))
+            conn.commit()
+            return cur.rowcount
+
+    def get_session_audit_log(self, limit: int = 50) -> List[Dict[str, Any]]:
+        conn = self._get_connection()
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM session_audit_log ORDER BY timestamp DESC LIMIT ?", (int(limit),))
+        return [dict(r) for r in cur.fetchall()]
 
     # -------------------------------------------------------------------------
     # Monetization & Payment Operations
