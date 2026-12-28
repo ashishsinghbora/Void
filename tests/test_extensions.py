@@ -81,15 +81,15 @@ def test_dynamic_plugin_install_and_uninstall():
         registry = ToolRegistry()
         manager = ExtensionManager(tool_registry=registry, custom_dir=tmpdir)
 
-        # 1. Install crypto_tracker on-demand
-        install_res = manager.install_plugin("crypto_tracker")
+        # 1. Install crypto_tracker with explicit capability grant (default-deny otherwise)
+        install_res = manager.install_plugin("crypto_tracker", grant_capabilities=["network"])
         assert install_res["success"] is True
         assert "track_crypto" in install_res["tools"]
         assert len(manager.list_extensions()) == 1
         assert registry.get("track_crypto") is not None
 
-        # Execute dynamic tool
-        tool_res = registry.execute("track_crypto", coin="bitcoin")
+        # Execute dynamic tool via manager's permission boundary
+        tool_res = manager.execute_tool("track_crypto", coin="bitcoin")
         assert tool_res.success is True
         assert "bitcoin" in str(tool_res.output).lower()
 

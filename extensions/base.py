@@ -6,7 +6,7 @@ engine and ToolRegistry with zero modification to core platform code.
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Sequence, Tuple
 
 from tools.base import ToolStrategy
 
@@ -14,9 +14,10 @@ from tools.base import ToolStrategy
 class ExtensionPlugin(ABC):
     """
     Abstract base class for all Void plugins and dynamic extensions.
-    Provides standard lifecycle hooks: initialize(), get_strategies(), teardown().
+    Provides standard lifecycle hooks: initialize(), get_strategies(), teardown(),
+    and declarative capability requests (`capabilities`).
     """
-    __slots__ = ("name", "version", "description", "author", "enabled")
+    __slots__ = ("name", "version", "description", "author", "enabled", "capabilities")
 
     def __init__(
         self,
@@ -25,12 +26,14 @@ class ExtensionPlugin(ABC):
         description: str = "",
         author: str = "Void Community",
         enabled: bool = True,
+        capabilities: Optional[Sequence[str]] = None,
     ):
         self.name = name
         self.version = version
         self.description = description
         self.author = author
         self.enabled = enabled
+        self.capabilities: Tuple[str, ...] = tuple(capabilities or ())
 
     @abstractmethod
     def initialize(self, context: Optional[Dict[str, Any]] = None) -> None:
@@ -63,5 +66,6 @@ class ExtensionPlugin(ABC):
             "description": self.description,
             "author": self.author,
             "enabled": self.enabled,
+            "capabilities": list(self.capabilities),
             "tools": [s.name for s in self.get_strategies()],
         }

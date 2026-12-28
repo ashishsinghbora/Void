@@ -14,12 +14,21 @@ from core.types import ToolExecutionResult
 
 class ToolStrategy(ABC):
     """Abstract Strategy interface for all phone hardware tools."""
-    __slots__ = ("name", "description", "schema")
+    __slots__ = ("name", "description", "schema", "required_capabilities", "extension_id")
 
-    def __init__(self, name: str, description: str, schema: Optional[Dict[str, Any]] = None):
+    def __init__(
+        self,
+        name: str,
+        description: str,
+        schema: Optional[Dict[str, Any]] = None,
+        required_capabilities: Optional[tuple] = None,
+        extension_id: Optional[str] = None,
+    ):
         self.name = name
         self.description = description
         self.schema = schema or {}
+        self.required_capabilities = tuple(required_capabilities or ())
+        self.extension_id = extension_id
 
     @abstractmethod
     def execute(self, **kwargs: Any) -> ToolExecutionResult:

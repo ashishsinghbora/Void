@@ -153,8 +153,8 @@ class ToolRegistry:
         """O(1) hash table lookup."""
         return self._tools.get(name)
 
-    def execute(self, name: str, **kwargs: Any) -> ToolExecutionResult:
-        """Dispatches execution to registered strategy."""
+    def execute(self, name: str, permission_checker: Optional[Callable[[str, tuple], bool]] = None, **kwargs: Any) -> ToolExecutionResult:
+        """Dispatches execution to registered strategy, enforcing extension capabilities."""
         strategy = self.get(name)
         if not strategy:
             return ToolExecutionResult(
@@ -163,6 +163,21 @@ class ToolRegistry:
                 error=f"Tool '{name}' is not registered in ToolRegistry.",
                 duration_ms=0,
             )
+        if strategy.extension_id and strategy.required_capabilities:
+            checker = permission_checker
+            if checker is None:
+                from extensions.manager import global_extension_manager
+                checker = global_extension_manager.permissions.check_capabilities
+            if not checker(strategy.extension_id, strategy.required_capabilities):
+                return ToolExecutionResult(
+                    success=False,
+                    output=None,
+                    error=(
+                        f"Permission denied: extension '{strategy.extension_id}' lacks required "
+                        f"capability(ies): {sorted(strategy.required_capabilities)}."
+                    ),
+                    duration_ms=0,
+                )
         return strategy.run_safe(**kwargs)
 
     def list_tools(self) -> List[Dict[str, Any]]:

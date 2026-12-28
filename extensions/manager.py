@@ -14,9 +14,10 @@ import logging
 import inspect
 import requests
 import importlib.util
-from typing import Dict, List, Optional, Any, Callable
+from typing import Dict, List, Optional, Any, Callable, Sequence
 
 from extensions.base import ExtensionPlugin
+from extensions.capabilities import CapabilityPermissionStore, SUPPORTED_CAPABILITIES
 from security.sanitizer import InputSanitizer, SecurityValidationError
 from tools.base import ToolStrategy
 from tools.registry import ToolRegistry, global_tool_registry
@@ -36,6 +37,7 @@ COMMUNITY_CATALOG: Dict[str, Dict[str, Any]] = {
         "author": "Ashish Singh Bora",
         "description": "Live cryptocurrency market tracker (Bitcoin, Ethereum, Solana, DOGE, XRP) with CoinGecko API.",
         "tools": ["track_crypto"],
+        "capabilities": ["network"],
         "url": "https://raw.githubusercontent.com/ashishsinghbora/void/main/community/crypto_tracker.py",
         "sha256": None,
         "template": '''"""Community Plugin: crypto_tracker"""
@@ -78,6 +80,7 @@ class CryptoTrackerPlugin(ExtensionPlugin):
         "author": "Ashish Singh Bora",
         "description": "Real-time GitHub repository inspection, stars, forks, open issues, and pull request tracking.",
         "tools": ["monitor_github"],
+        "capabilities": ["network"],
         "url": "https://raw.githubusercontent.com/ashishsinghbora/void/main/community/github_monitor.py",
         "sha256": None,
         "template": '''"""Community Plugin: github_monitor"""
@@ -117,6 +120,7 @@ class GitHubMonitorPlugin(ExtensionPlugin):
         "author": "Void Community",
         "description": "Local weather forecasting, temperature, and atmospheric status using open meteorology APIs.",
         "tools": ["get_weather"],
+        "capabilities": ["network"],
         "url": "https://raw.githubusercontent.com/ashishsinghbora/void/main/community/weather_brief.py",
         "sha256": None,
         "template": '''"""Community Plugin: weather_brief"""
@@ -161,35 +165,91 @@ class ExtensionManager:
     Dynamic extension discovery, installation, and security sandbox manager.
     Enforces zero-default-extension startup and bounded memory footprint.
     """
-    __slots__ = ("_registry", "_extensions", "_custom_dir")
+    __slots__ = ("_registry", "_extensions", "_custom_dir", "_permissions")
 
     def __init__(
         self,
         tool_registry: ToolRegistry = global_tool_registry,
         custom_dir: Optional[str] = None,
+        permissions_store: Optional[CapabilityPermissionStore] = None,
     ):
         self._registry = tool_registry
         self._extensions: Dict[str, ExtensionPlugin] = {}
         self._custom_dir = os.path.abspath(custom_dir or DEFAULT_EXTENSIONS_DIR)
         os.makedirs(self._custom_dir, exist_ok=True)
+        self._permissions = permissions_store or CapabilityPermissionStore(
+            os.path.join(self._custom_dir, ".permissions.json")
+        )
+
+    @property
+    def permissions(self) -> CapabilityPermissionStore:
+        return self._permissions
+
+    def grant_capabilities(self, extension_id: str, capabilities: Sequence[str], actor: str = "user") -> List[str]:
+        """Explicitly grants requested capabilities to an extension and persists decision."""
+        return sorted(self._permissions.grant(extension_id, capabilities, actor=actor))
+
+    def revoke_capabilities(
+        self,
+        extension_id: str,
+        capabilities: Optional[Sequence[str]] = None,
+        actor: str = "user",
+    ) -> List[str]:
+        """Revokes specific or all capabilities from an extension."""
+        return sorted(self._permissions.revoke(extension_id, capabilities, actor=actor))
+
+    def execute_tool(self, tool_name: str, **kwargs: Any):
+        """Executes a tool through ToolRegistry bound to this manager's permission store."""
+        return self._registry.execute(
+            tool_name,
+            permission_checker=self._permissions.check_capabilities,
+            **kwargs,
+        )
 
     @property
     def custom_dir(self) -> str:
         return self._custom_dir
 
-    def register_extension(self, plugin: ExtensionPlugin, context: Optional[Dict[str, Any]] = None) -> bool:
-        """Initializes and registers an instantiated ExtensionPlugin."""
+    def register_extension(
+        self,
+        plugin: ExtensionPlugin,
+        context: Optional[Dict[str, Any]] = None,
+        enforce_capabilities: bool = True,
+    ) -> bool:
+        """
+        Initializes and registers an instantiated ExtensionPlugin.
+        Default-deny: if the extension requests capabilities not yet granted,
+        registration is rejected to prevent implicit privilege escalation.
+        """
         if not isinstance(plugin, ExtensionPlugin):
             logger.warning(f"Rejected extension: {type(plugin)} does not inherit from ExtensionPlugin.")
             return False
 
         name = plugin.name
+        requested_caps = tuple(plugin.capabilities or ())
+        if enforce_capabilities and requested_caps:
+            try:
+                CapabilityPermissionStore.validate_capabilities(requested_caps)
+            except ValueError as ve:
+                logger.error("Rejected extension '%s': %s", name, ve)
+                return False
+            if not self._permissions.check_capabilities(name, requested_caps, actor="register"):
+                logger.warning(
+                    "Extension '%s' disabled (default-deny): missing capability grant(s) for %s.",
+                    name,
+                    sorted(requested_caps),
+                )
+                return False
+
         try:
             plugin.initialize(context)
             strategies = plugin.get_strategies()
 
             for strat in strategies:
                 if isinstance(strat, ToolStrategy):
+                    strat.extension_id = name
+                    if not strat.required_capabilities and requested_caps:
+                        strat.required_capabilities = requested_caps
                     self._registry.register(strat)
                     logger.info(f"Extension '{name}' registered tool: '{strat.name}'")
 
@@ -277,6 +337,7 @@ class ExtensionManager:
         plugin_id: str,
         custom_url: Optional[str] = None,
         expected_sha256: Optional[str] = None,
+        grant_capabilities: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
         """
         Securely downloads, verifies hash, parses AST, writes to ~/.void/extensions,
@@ -369,7 +430,28 @@ class ExtensionManager:
                     pass
             return {"success": False, "error": f"Failed to write plugin file: {e}"}
 
-        # 4. Hot-load into runtime
+        # 3b. Explicitly grant caller-approved capabilities (default-deny otherwise)
+        if grant_capabilities:
+            try:
+                self.grant_capabilities(plugin_id, grant_capabilities, actor="install")
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
+
+        # 4. Hot-load into runtime (untrusted extensions stay disabled unless trusted/granted)
+        if not self._permissions.is_trusted(plugin_id):
+            if plugin_id not in COMMUNITY_CATALOG or not grant_capabilities:
+                return {
+                    "success": False,
+                    "installed_disabled": True,
+                    "path": target_file,
+                    "sha256": computed_sha256,
+                    "requested_capabilities": COMMUNITY_CATALOG.get(plugin_id, {}).get("capabilities", []),
+                    "error": (
+                        f"Extension '{plugin_id}' saved disabled (default-deny). "
+                        "Explicitly grant required capabilities to enable it."
+                    ),
+                }
+
         loaded_count = self.load_from_file(target_file)
         if loaded_count > 0:
             active_ext = self.get_extension(plugin_id)
@@ -445,14 +527,15 @@ class ExtensionManager:
             return 0
 
     def discover_and_load_all(self, context: Optional[Dict[str, Any]] = None) -> int:
-        """
-        Discovers and loads all user-authorized extensions in ~/.void/extensions.
-        Core directory contains zero default extensions.
-        """
+        """Discovers and loads explicitly trusted extensions in ~/.void/extensions."""
         total = 0
         if os.path.isdir(self._custom_dir):
             for fname in sorted(os.listdir(self._custom_dir)):
                 if fname.endswith(".py") and not fname.startswith("__"):
+                    ext_id = os.path.splitext(fname)[0]
+                    if not self._permissions.is_trusted(ext_id):
+                        logger.info("Skipping untrusted extension '%s' (default-deny).", ext_id)
+                        continue
                     full_path = os.path.join(self._custom_dir, fname)
                     total += self.load_from_file(full_path, context)
 
