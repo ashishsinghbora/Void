@@ -23,10 +23,137 @@ from telegram.database.models import (
     UserSettings,
     VaultFile,
 )
+from storage.migrations import Migration, MigrationRunner, execute_statements
 
 logger = logging.getLogger("VoidTelegram.Database")
 
 DEFAULT_BOT_DB_PATH = os.path.expanduser("~/.void/telegram_ecosystem.db")
+
+
+def _bot_migration_v1(conn: sqlite3.Connection) -> None:
+    execute_statements(
+        conn,
+        [
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                telegram_id INTEGER PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                tier TEXT NOT NULL DEFAULT 'FREE',
+                role TEXT NOT NULL DEFAULT 'USER',
+                created_at REAL NOT NULL,
+                last_active_at REAL NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id INTEGER PRIMARY KEY,
+                notifications_enabled INTEGER NOT NULL DEFAULT 1,
+                otp_interception_enabled INTEGER NOT NULL DEFAULT 1,
+                quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+                theme TEXT NOT NULL DEFAULT 'cyber_dark',
+                security_level TEXT NOT NULL DEFAULT 'HIGH',
+                updated_at REAL NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS devices (
+                device_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                platform TEXT NOT NULL DEFAULT 'Android',
+                model TEXT NOT NULL DEFAULT 'Termux Node',
+                battery_level INTEGER NOT NULL DEFAULT 100,
+                is_online INTEGER NOT NULL DEFAULT 1,
+                last_seen_at REAL NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                session_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                created_at REAL NOT NULL,
+                expires_at REAL NOT NULL,
+                last_activity REAL NOT NULL,
+                state_json TEXT NOT NULL DEFAULT '{}',
+                FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS subscriptions (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                tier TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                started_at REAL NOT NULL,
+                expires_at REAL NOT NULL,
+                auto_renew INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS payment_transactions (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                telegram_payment_charge_id TEXT NOT NULL,
+                provider_payment_charge_id TEXT,
+                invoice_payload TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                total_amount INTEGER NOT NULL,
+                tier_purchased TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'SUCCESS',
+                FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS vault_files (
+                id TEXT PRIMARY KEY,
+                file_id TEXT NOT NULL,
+                message_id INTEGER NOT NULL,
+                chat_id INTEGER NOT NULL,
+                file_type TEXT NOT NULL,
+                tag TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                local_path TEXT,
+                size_bytes INTEGER DEFAULT 0,
+                caption TEXT,
+                created_at REAL NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS vault_config (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_payments_user ON payment_transactions(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_vault_tag ON vault_files(tag)",
+            "CREATE INDEX IF NOT EXISTS idx_vault_type ON vault_files(file_type)",
+        ],
+    )
+
+
+def _bot_migration_v2(conn: sqlite3.Connection) -> None:
+    execute_statements(
+        conn,
+        [
+            "CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON user_sessions(expires_at)",
+            "CREATE INDEX IF NOT EXISTS idx_vault_created_at ON vault_files(created_at DESC)",
+        ],
+    )
+
+
+BOT_DB_MIGRATIONS: List[Migration] = [
+    Migration(version=1, name="initial_bot_schema", up=_bot_migration_v1, description="Core Telegram bot tables and indexes"),
+    Migration(version=2, name="add_bot_lookup_indexes", up=_bot_migration_v2, description="Session expiry and vault chronological indexes"),
+]
 
 
 class BotDatabaseManager:
@@ -42,120 +169,39 @@ class BotDatabaseManager:
     def _get_connection(self) -> sqlite3.Connection:
         """Retrieves or creates thread-local SQLite connection with WAL mode."""
         if not hasattr(self._local, "conn") or self._local.conn is None:
-            conn = sqlite3.connect(
-                self.db_path,
-                timeout=15.0,
-                check_same_thread=False,
-            )
-            conn.row_factory = sqlite3.Row
-            with conn:
-                conn.execute("PRAGMA journal_mode = WAL;")
-                conn.execute("PRAGMA synchronous = NORMAL;")
-                conn.execute("PRAGMA busy_timeout = 10000;")
-                conn.execute("PRAGMA foreign_keys = ON;")
-            self._local.conn = conn
+            path_lock = MigrationRunner._get_lock_for_path(self.db_path)
+            with path_lock:
+                conn = sqlite3.connect(
+                    self.db_path,
+                    timeout=15.0,
+                    check_same_thread=False,
+                )
+                conn.row_factory = sqlite3.Row
+                for attempt in range(5):
+                    try:
+                        with conn:
+                            conn.execute("PRAGMA journal_mode = WAL;")
+                            conn.execute("PRAGMA synchronous = NORMAL;")
+                            conn.execute("PRAGMA busy_timeout = 10000;")
+                            conn.execute("PRAGMA foreign_keys = ON;")
+                        break
+                    except sqlite3.OperationalError as exc:
+                        if "locked" not in str(exc).lower() or attempt == 4:
+                            conn.close()
+                            raise
+                        time.sleep(0.05 * (attempt + 1))
+                self._local.conn = conn
         return self._local.conn
 
     def _init_schema(self) -> None:
-        """Atomically initializes all tables and indices if not present."""
+        """Applies versioned, atomic SQLite migrations sequentially."""
         conn = self._get_connection()
-        with conn:
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS users (
-                    telegram_id INTEGER PRIMARY KEY,
-                    username TEXT,
-                    first_name TEXT,
-                    tier TEXT NOT NULL DEFAULT 'FREE',
-                    role TEXT NOT NULL DEFAULT 'USER',
-                    created_at REAL NOT NULL,
-                    last_active_at REAL NOT NULL
-                );
+        runner = MigrationRunner(self.db_path, BOT_DB_MIGRATIONS)
+        runner.apply(conn)
 
-                CREATE TABLE IF NOT EXISTS user_settings (
-                    user_id INTEGER PRIMARY KEY,
-                    notifications_enabled INTEGER NOT NULL DEFAULT 1,
-                    otp_interception_enabled INTEGER NOT NULL DEFAULT 1,
-                    quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
-                    theme TEXT NOT NULL DEFAULT 'cyber_dark',
-                    security_level TEXT NOT NULL DEFAULT 'HIGH',
-                    updated_at REAL NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS devices (
-                    device_id TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    name TEXT NOT NULL,
-                    platform TEXT NOT NULL DEFAULT 'Android',
-                    model TEXT NOT NULL DEFAULT 'Termux Node',
-                    battery_level INTEGER NOT NULL DEFAULT 100,
-                    is_online INTEGER NOT NULL DEFAULT 1,
-                    last_seen_at REAL NOT NULL,
-                    FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS user_sessions (
-                    session_id TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    created_at REAL NOT NULL,
-                    expires_at REAL NOT NULL,
-                    last_activity REAL NOT NULL,
-                    state_json TEXT NOT NULL DEFAULT '{}',
-                    FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS subscriptions (
-                    id TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    tier TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'ACTIVE',
-                    started_at REAL NOT NULL,
-                    expires_at REAL NOT NULL,
-                    auto_renew INTEGER NOT NULL DEFAULT 1,
-                    FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS payment_transactions (
-                    id TEXT PRIMARY KEY,
-                    user_id INTEGER NOT NULL,
-                    telegram_payment_charge_id TEXT NOT NULL,
-                    provider_payment_charge_id TEXT,
-                    invoice_payload TEXT NOT NULL,
-                    currency TEXT NOT NULL,
-                    total_amount INTEGER NOT NULL,
-                    tier_purchased TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'SUCCESS',
-                    FOREIGN KEY (user_id) REFERENCES users(telegram_id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS vault_files (
-                    id TEXT PRIMARY KEY,
-                    file_id TEXT NOT NULL,
-                    message_id INTEGER NOT NULL,
-                    chat_id INTEGER NOT NULL,
-                    file_type TEXT NOT NULL,
-                    tag TEXT NOT NULL,
-                    filename TEXT NOT NULL,
-                    local_path TEXT,
-                    size_bytes INTEGER DEFAULT 0,
-                    caption TEXT,
-                    created_at REAL NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS vault_config (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL,
-                    updated_at REAL NOT NULL
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id);
-                CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);
-                CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id);
-                CREATE INDEX IF NOT EXISTS idx_payments_user ON payment_transactions(user_id);
-                CREATE INDEX IF NOT EXISTS idx_vault_tag ON vault_files(tag);
-                CREATE INDEX IF NOT EXISTS idx_vault_type ON vault_files(file_type);
-            """)
+    def get_schema_version(self) -> int:
+        """Returns the current applied schema version."""
+        return MigrationRunner.get_current_version(self._get_connection())
 
     # -------------------------------------------------------------------------
     # User Profile Operations

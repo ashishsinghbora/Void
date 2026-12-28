@@ -11,9 +11,94 @@ import logging
 import threading
 from typing import Optional, List, Dict, Any, Tuple
 
+from storage.migrations import Migration, MigrationRunner, execute_statements
+
 logger = logging.getLogger("VoidAdvancedCore.Storage")
 
 DEFAULT_DB_PATH = os.path.expanduser("~/.void_agent.db")
+
+
+def _agent_migration_v1(conn: sqlite3.Connection) -> None:
+    execute_statements(
+        conn,
+        [
+            """
+            CREATE TABLE IF NOT EXISTS conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                reasoning TEXT,
+                confidence REAL,
+                timestamp REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_conversations_session_ts ON conversations(session_id, timestamp DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS execution_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                step INTEGER NOT NULL,
+                tool_name TEXT NOT NULL,
+                tool_input TEXT NOT NULL,
+                observation TEXT,
+                status TEXT NOT NULL,
+                duration_ms REAL NOT NULL,
+                timestamp REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON execution_logs(timestamp DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS clipboard_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                content_hash TEXT UNIQUE NOT NULL,
+                content TEXT NOT NULL,
+                timestamp REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_clipboard_timestamp ON clipboard_history(timestamp DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS telemetry_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ram_rss_mb REAL NOT NULL,
+                cpu_percent REAL NOT NULL,
+                battery_percent INTEGER,
+                wifi_ssid TEXT,
+                timestamp REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_telemetry_timestamp ON telemetry_history(timestamp DESC)",
+            """
+            CREATE TABLE IF NOT EXISTS notifications (
+                id TEXT PRIMARY KEY,
+                package_name TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL,
+                is_otp INTEGER NOT NULL,
+                otp_code TEXT,
+                timestamp REAL NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_notifications_timestamp ON notifications(timestamp DESC)",
+        ],
+    )
+
+
+def _agent_migration_v2(conn: sqlite3.Connection) -> None:
+    execute_statements(
+        conn,
+        [
+            "CREATE INDEX IF NOT EXISTS idx_execution_logs_session ON execution_logs(session_id, timestamp DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_conversations_role_ts ON conversations(role, timestamp DESC)",
+        ],
+    )
+
+
+AGENT_DB_MIGRATIONS: List[Migration] = [
+    Migration(version=1, name="initial_agent_schema", up=_agent_migration_v1, description="Core agent tables and indexes"),
+    Migration(version=2, name="add_agent_session_indexes", up=_agent_migration_v2, description="Session/role lookup indexes"),
+]
 
 
 class SQLiteDatabase:
@@ -35,7 +120,8 @@ class SQLiteDatabase:
     def get_connection(self) -> sqlite3.Connection:
         """Retrieves or establishes a thread-local SQLite connection with WAL mode."""
         if not hasattr(self._local, "conn") or self._local.conn is None:
-            with self._lock:
+            path_lock = MigrationRunner._get_lock_for_path(self._db_path)
+            with self._lock, path_lock:
                 conn = sqlite3.connect(
                     self._db_path,
                     timeout=15.0,
@@ -52,70 +138,15 @@ class SQLiteDatabase:
         return self._local.conn
 
     def _init_schema(self) -> None:
-        """Initializes relational tables and performance indexes."""
+        """Applies versioned, atomic SQLite migrations sequentially."""
         conn = self.get_connection()
-        with conn:
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS conversations (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    session_id TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    reasoning TEXT,
-                    confidence REAL,
-                    timestamp REAL NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_conversations_session_ts 
-                    ON conversations(session_id, timestamp DESC);
+        runner = MigrationRunner(self._db_path, AGENT_DB_MIGRATIONS)
+        runner.apply(conn)
+        logger.info(f"SQLite database initialized in WAL mode at {self._db_path} (v{self.get_schema_version()})")
 
-                CREATE TABLE IF NOT EXISTS execution_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    session_id TEXT NOT NULL,
-                    step INTEGER NOT NULL,
-                    tool_name TEXT NOT NULL,
-                    tool_input TEXT NOT NULL,
-                    observation TEXT,
-                    status TEXT NOT NULL,
-                    duration_ms REAL NOT NULL,
-                    timestamp REAL NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_logs_timestamp 
-                    ON execution_logs(timestamp DESC);
-
-                CREATE TABLE IF NOT EXISTS clipboard_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    content_hash TEXT UNIQUE NOT NULL,
-                    content TEXT NOT NULL,
-                    timestamp REAL NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_clipboard_timestamp 
-                    ON clipboard_history(timestamp DESC);
-
-                CREATE TABLE IF NOT EXISTS telemetry_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    ram_rss_mb REAL NOT NULL,
-                    cpu_percent REAL NOT NULL,
-                    battery_percent INTEGER,
-                    wifi_ssid TEXT,
-                    timestamp REAL NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_telemetry_timestamp 
-                    ON telemetry_history(timestamp DESC);
-
-                CREATE TABLE IF NOT EXISTS notifications (
-                    id TEXT PRIMARY KEY,
-                    package_name TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    category TEXT NOT NULL,
-                    is_otp INTEGER NOT NULL,
-                    otp_code TEXT,
-                    timestamp REAL NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_notifications_timestamp 
-                    ON notifications(timestamp DESC);
-            """)
-        logger.info(f"SQLite database initialized in WAL mode at {self._db_path}")
+    def get_schema_version(self) -> int:
+        """Returns the current applied schema version."""
+        return MigrationRunner.get_current_version(self.get_connection())
 
     def execute_query(self, query: str, params: Tuple = ()) -> List[sqlite3.Row]:
         """Executes a SELECT query and returns rows."""
