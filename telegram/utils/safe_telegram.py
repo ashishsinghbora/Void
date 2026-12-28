@@ -8,6 +8,9 @@ Telegram API parsing exceptions and immediately falling back to plain-text trans
 import logging
 from typing import Any, Optional
 
+from security.sanitizer import InputSanitizer
+from security.redaction import format_safe_exception
+
 logger = logging.getLogger("VoidTelegram.SafeMessenger")
 
 
@@ -26,28 +29,29 @@ def safe_send_message(
     if not bot:
         return None
 
+    safe_payload = InputSanitizer.redact_secrets(text)
     try:
         if reply_to_message_id:
             return bot.send_message(
                 chat_id,
-                text,
+                safe_payload,
                 reply_markup=reply_markup,
                 reply_to_message_id=reply_to_message_id,
                 parse_mode=parse_mode,
             )
         return bot.send_message(
             chat_id,
-            text,
+            safe_payload,
             reply_markup=reply_markup,
             parse_mode=parse_mode,
         )
     except Exception as e:
-        err_str = str(e)
+        err_str = format_safe_exception(e)
         if "can't parse entities" in err_str or "Bad Request" in err_str:
-            logger.debug(f"Markdown entity parse failed, falling back to plain text: {e}")
+            logger.debug(f"Markdown entity parse failed, falling back to plain text: {err_str}")
             try:
                 # Strip markdown asterisks and backticks for clean plain text
-                clean_text = text.replace("*", "").replace("`", "").replace("_", "")
+                clean_text = safe_payload.replace("*", "").replace("`", "").replace("_", "")
                 if reply_to_message_id:
                     return bot.send_message(
                         chat_id,
@@ -61,9 +65,9 @@ def safe_send_message(
                     reply_markup=reply_markup,
                 )
             except Exception as e2:
-                logger.error(f"Fallback send failed: {e2}")
+                logger.error(f"Fallback send failed: {format_safe_exception(e2)}")
                 return None
-        logger.error(f"Error in safe_send_message: {e}")
+        logger.error(f"Error in safe_send_message: {err_str}")
         return None
 
 
@@ -102,22 +106,23 @@ def safe_edit_message_text(
     if not bot:
         return None
 
+    safe_payload = InputSanitizer.redact_secrets(text)
     try:
         return bot.edit_message_text(
-            text,
+            safe_payload,
             chat_id,
             message_id,
             reply_markup=reply_markup,
             parse_mode=parse_mode,
         )
     except Exception as e:
-        err_str = str(e)
+        err_str = format_safe_exception(e)
         if "message is not modified" in err_str:
             return None
         if "can't parse entities" in err_str or "Bad Request" in err_str:
-            logger.debug(f"Edit Markdown parse failed, retrying plain text: {e}")
+            logger.debug(f"Edit Markdown parse failed, retrying plain text: {err_str}")
             try:
-                clean_text = text.replace("*", "").replace("`", "").replace("_", "")
+                clean_text = safe_payload.replace("*", "").replace("`", "").replace("_", "")
                 return bot.edit_message_text(
                     clean_text,
                     chat_id,
@@ -125,7 +130,7 @@ def safe_edit_message_text(
                     reply_markup=reply_markup,
                 )
             except Exception as e2:
-                logger.debug(f"Edit plain-text retry failed: {e2}")
+                logger.debug(f"Edit plain-text retry failed: {format_safe_exception(e2)}")
                 return None
-        logger.debug(f"safe_edit_message_text error: {e}")
+        logger.debug(f"safe_edit_message_text error: {err_str}")
         return None

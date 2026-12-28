@@ -13,6 +13,7 @@ from typing import Dict, Any, List, Optional, Callable
 from core.types import AgentState, ReActStep, AgentResponse, ToolExecutionResult
 from core.event_bus import global_event_bus
 from security.sanitizer import InputSanitizer
+from security.redaction import format_safe_exception, redact_obj, redact_text
 from tools.registry import global_tool_registry, ToolRegistry
 from storage.repository import ConversationRepository, ExecutionLogRepository
 from agents.prompt_processor import PromptPreprocessor
@@ -177,8 +178,9 @@ class AutonomousReActAgent:
                                 accumulated_results.append(fallback_step.observation)
 
             except Exception as e:
-                logger.error(f"Void model run failed: {e}")
-                final_reasoning = f"Local model execution encountered error: {str(e)}"
+                safe_err = format_safe_exception(e)
+                logger.error(f"Void model run failed: {safe_err}")
+                final_reasoning = f"Local model execution encountered error: {safe_err}"
                 confidence = 0.2
         else:
             # Heuristic intent parser fallback if model binary is not loaded
@@ -528,22 +530,16 @@ class AutonomousReActAgent:
         import os
         q = query.lower().strip()
 
-        # SSH credentials
+        # SSH credentials (never return plaintext password)
         if "ssh" in q or "password" in q:
             pass_file = os.path.expanduser("~/.void/ssh_password.txt")
-            saved_pwd = ""
-            if os.path.exists(pass_file):
-                try:
-                    with open(pass_file, "r", encoding="utf-8") as f:
-                        saved_pwd = f.read().strip()
-                except Exception:
-                    pass
+            has_saved_pwd = os.path.exists(pass_file) and os.path.getsize(pass_file) > 0
             user = os.environ.get("USER", "u0_a123")
-            if saved_pwd:
+            if has_saved_pwd:
                 return (
                     f"🔑 *SSH Access Credentials:*\n\n"
                     f"• *Username:* `{user}`\n"
-                    f"• *Recorded Password:* `{saved_pwd}`\n"
+                    f"• *Recorded Password:* `[REDACTED]` (stored securely with 0600 permissions)\n"
                     f"• *Port:* `8022`\n\n"
                     f"Connect via terminal:\n```bash\nssh {user}@<phone_ip> -p 8022\n```\n"
                     f"To update your password anytime, use: `/ssh setpass <new_password>`"

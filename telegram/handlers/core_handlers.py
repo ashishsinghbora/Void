@@ -759,13 +759,15 @@ def register_core_handlers(bot: Any, controller: Any) -> None:
             )
 
         except Exception as e:
-            logger.error(f"Telegram processing error: {e}")
-            safe_reply(bot, message, f"⚠️ *Execution notice:* {str(e)}", parse_mode="Markdown")
+            from security.redaction import format_safe_exception
+            safe_err = format_safe_exception(e)
+            logger.error(f"Telegram processing error: {safe_err}")
+            safe_reply(bot, message, f"⚠️ *Execution notice:* {safe_err}", parse_mode="Markdown")
             global_agent_workspace.record_task(
                 query=query,
                 reasoning="",
                 tools_used=[],
                 success=False,
-                result_summary=str(e),
+                result_summary=safe_err,
             )
 
