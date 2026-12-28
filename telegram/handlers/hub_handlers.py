@@ -289,10 +289,29 @@ def register_hub_handlers(bot: Any, controller: Any) -> None:
     ))
     def handle_hub_actions(call):
         user_id = call.from_user.id
-        if not controller._is_authorized(user_id):
+        data = call.data
+
+        _hub_caps = {
+            "cb_torch": "device.control",
+            "cb_vibrate": "device.control",
+            "key_home": "device.control",
+            "key_back": "device.control",
+            "key_recents": "device.control",
+            "hub_screen_inspect": "device.control",
+            "hub_vault_sync": "vault.write",
+            "hub_ssh_start": "daemon.shutdown",
+            "hub_ssh_stop": "daemon.shutdown",
+            "hub_term_uptime": "shell.execute",
+            "hub_otp_latest": "credentials.manage",
+        }
+        required_cap = _hub_caps.get(data, "status.read")
+        if not controller._is_authorized(user_id, capability=required_cap):
+            try:
+                bot.answer_callback_query(call.id, "Access denied.", show_alert=True)
+            except Exception:
+                pass
             return
 
-        data = call.data
         chat_id = call.message.chat.id
         msg_id = call.message.message_id
 
