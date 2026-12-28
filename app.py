@@ -28,6 +28,7 @@ from modules.scraper_vault import global_scraper_vault
 from modules.brain_sync import global_brain_sync
 from telegram.bot_controller import AuthenticatedTelegramController
 from security.credential_vault import CredentialVault
+from security.redaction import install_global_redaction_filter, format_safe_exception
 from core.fastfetch import global_fastfetch_collector
 from core.bot_setup import load_config_env, TelegramSetupWizard
 
@@ -35,6 +36,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+install_global_redaction_filter()
 logger = logging.getLogger("VoidMain")
 
 
@@ -96,7 +98,7 @@ def main():
                 admin_id = vault_secrets["ADMIN_TELEGRAM_ID"]
             logger.info("Credentials successfully retrieved from AES-256 encrypted vault.")
         except Exception as e:
-            logger.warning(f"Could not decrypt vault with provided passphrase: {e}")
+            logger.warning(f"Could not decrypt vault with provided passphrase: {format_safe_exception(e)}")
 
     if not telegram_token:
         telegram_token = os.environ.get("TELEGRAM_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN")
@@ -140,7 +142,7 @@ def main():
     except KeyboardInterrupt:
         logger.info("Received KeyboardInterrupt. Shutting down Void platform...")
     except Exception as e:
-        logger.error(f"Unexpected service exception: {e}")
+        logger.error(f"Unexpected service exception: {format_safe_exception(e)}")
     finally:
         logger.info("Executing clean daemon and wake-lock teardown...")
         global_notification_watcher.stop()

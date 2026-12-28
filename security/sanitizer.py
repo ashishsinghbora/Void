@@ -15,6 +15,8 @@ class SecurityValidationError(ValueError):
     pass
 
 
+REDACTED_PLACEHOLDER = "[REDACTED]"
+
 # Whitelist regex compiled patterns
 _PHONE_REGEX = re.compile(r"^\+?[0-9]{3,16}$")
 _URL_REGEX = re.compile(r"^https?://[a-zA-Z0-9\-_.]+(:\d+)?(/[a-zA-Z0-9\-._~:/?#\[\]@!$&'()*+,;%=]*)?$")
@@ -23,9 +25,45 @@ _PLUGIN_ID_REGEX = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,63}$")
 _APP_KEY_REGEX = re.compile(r"^[a-zA-Z0-9_\-./]+$")
 _ANSI_ESCAPE_REGEX = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 _CONTROL_CHARS_REGEX = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]")
-_SECRET_PATTERNS = [
-    re.compile(r"\b\d{6,}:[A-Za-z0-9_\-]{20,}\b"),  # Telegram bot tokens
-    re.compile(r"(?i)(password|passwd|secret|token|api[_-]?key|otp)\s*[:=]\s*['\"]?[^\s,'\"]+"),
+
+# Ordered secret redaction rules: (compiled regex, replacement)
+# Replacement preserves field/header names so errors remain debuggable.
+_SECRET_RULES = [
+    # Telegram bot tokens (standalone or inside /bot<token>/ URLs)
+    (re.compile(r"(?:\b|(?<=bot))\d{6,}:[A-Za-z0-9_\-]{20,}\b"), REDACTED_PLACEHOLDER),
+    # Well-known API key prefixes (OpenAI, Anthropic, GitHub, Google)
+    (re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_\-]{12,}\b"), REDACTED_PLACEHOLDER),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), REDACTED_PLACEHOLDER),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), REDACTED_PLACEHOLDER),
+    (re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b"), REDACTED_PLACEHOLDER),
+    # URL userinfo credentials: scheme://user:pass@host
+    (re.compile(r"(?i)(https?://[^/\s:@]+:)([^/\s@]+)(@)"), r"\1" + REDACTED_PLACEHOLDER + r"\3"),
+    # Credential-bearing URL query parameters
+    (
+        re.compile(
+            r"(?i)([?&](?:access_token|auth_token|token|api[_-]?key|key|secret|password|passwd|sig|signature|client_secret)=)([^&\s'\"]+)"
+        ),
+        r"\1" + REDACTED_PLACEHOLDER,
+    ),
+    # HTTP Authorization headers (Bearer, Basic, Token, etc.)
+    (re.compile(r"(?i)(authorization\s*:\s*(?:bearer|basic|token|digest)\s+)([^\s,;'\"]+)"), r"\1" + REDACTED_PLACEHOLDER),
+    (re.compile(r"(?i)(authorization\s*:\s*)([^\s,;'\"]+)"), r"\1" + REDACTED_PLACEHOLDER),
+    # Standalone Bearer tokens
+    (re.compile(r"(?i)(\bbearer\s+)([A-Za-z0-9\-._~+/]+=*)"), r"\1" + REDACTED_PLACEHOLDER),
+    # JSON / quoted key-value pairs for secrets
+    (
+        re.compile(
+            r"""(?i)(["'](?:password|passwd|passphrase|secret|token|bot_token|api[_-]?key|access_token|vault_pass|authorization|private_key|otp)["']\s*:\s*["'])([^"']*)(["'])"""
+        ),
+        r"\1" + REDACTED_PLACEHOLDER + r"\3",
+    ),
+    # Generic key=value / key: value assignments
+    (
+        re.compile(
+            r"""(?i)(\b(?:password|passwd|passphrase|secret|token|bot_token|api[_-]?key|access_token|vault_pass|private_key|otp)\s*[:=]\s*['"]?)([^\s,'"&;]+)"""
+        ),
+        r"\1" + REDACTED_PLACEHOLDER,
+    ),
 ]
 
 _ALLOWED_AUDIO_STREAMS: Set[str] = {
@@ -195,12 +233,16 @@ class InputSanitizer:
 
     @staticmethod
     def redact_secrets(text: str) -> str:
-        """Redacts tokens, passwords, API keys, and OTP values from log strings."""
+        """
+        Redacts Telegram bot tokens, passwords, API keys, Bearer tokens,
+        Authorization headers, credential-bearing URLs, and sensitive OTP values
+        while preserving field names and non-sensitive error context.
+        """
         if not isinstance(text, str):
             text = str(text)
         redacted = text
-        for pat in _SECRET_PATTERNS:
-            redacted = pat.sub("[REDACTED]", redacted)
+        for pat, replacement in _SECRET_RULES:
+            redacted = pat.sub(replacement, redacted)
         return redacted
 
     @staticmethod

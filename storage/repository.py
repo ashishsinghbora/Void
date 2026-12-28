@@ -10,6 +10,7 @@ from typing import List, Dict, Any, Optional
 from storage.sqlite_db import SQLiteDatabase, global_db
 from storage.log_pruner import SlidingWindowLogPruner
 from core.types import NotificationRecord, NotificationCategory
+from security.redaction import redact_obj, redact_text
 
 
 class ConversationRepository:
@@ -75,10 +76,14 @@ class ExecutionLogRepository:
             INSERT INTO execution_logs (session_id, step, tool_name, tool_input, observation, status, duration_ms, timestamp)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?);
         """
-        input_str = json.dumps(tool_input) if isinstance(tool_input, (dict, list)) else str(tool_input)
+        if isinstance(tool_input, (dict, list)):
+            input_str = json.dumps(redact_obj(tool_input))
+        else:
+            input_str = redact_text(tool_input)
+        safe_observation = redact_text(observation or "")
         row_id = self._db.execute_update(
             sql,
-            (session_id, step, tool_name, input_str, str(observation or ""), status, duration_ms, time.time()),
+            (session_id, step, tool_name, input_str, safe_observation, status, duration_ms, time.time()),
         )
         self._pruner.prune_table("execution_logs", "id", 500)
         return row_id
