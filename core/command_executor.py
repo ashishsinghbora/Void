@@ -19,6 +19,7 @@ from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Generator, Optional, Sequence, Union
 
 from security.sanitizer import InputSanitizer, SecurityValidationError
+from security.confirmation import global_confirmation_manager, ConfirmationManager, ConfirmationRequiredError
 from core.simulator import TermuxHardwareSimulator
 
 logger = logging.getLogger("VoidAdvancedCore.Executor")
@@ -351,15 +352,32 @@ class SecureCommandExecutor:
         input_data: Optional[Union[str, bytes]] = None,
         source: str = "executor",
         raise_on_timeout: bool = False,
+        require_confirmation: bool = False,
+        confirmation_user_id: Optional[int] = None,
+        confirmation_session_id: Optional[str] = None,
+        confirmation_token: Optional[str] = None,
+        confirmation_manager: Optional[ConfirmationManager] = None,
     ) -> Dict[str, Any]:
         """
         Executes an arg-vector without a shell, enforcing sanitized env, working-directory
-        validation, real-time bounded streaming stdout/stderr capture, timeout termination,
-        and POSIX process-group cleanup.
+        validation, optional server-side destructive-command confirmation, real-time
+        bounded streaming stdout/stderr capture, timeout termination, and POSIX process-group cleanup.
         """
         start_mono = time.monotonic()
         effective_timeout = max(0.1, float(timeout))
         sanitized_args = InputSanitizer.validate_arg_vector(args)
+
+        if require_confirmation:
+            if confirmation_user_id is None or not confirmation_session_id:
+                raise PermissionError("Confirmation enforcement requires user_id and session_id.")
+            mgr = confirmation_manager or global_confirmation_manager
+            mgr.enforce(
+                sanitized_args,
+                user_id=confirmation_user_id,
+                session_id=confirmation_session_id,
+                confirmation_token=confirmation_token,
+            )
+
         safe_cwd = SecureCommandExecutor._validate_cwd(cwd, allowed_cwds=allowed_cwds)
         sanitized_args[0] = SecureCommandExecutor.resolve_binary(sanitized_args[0])
 

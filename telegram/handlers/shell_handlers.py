@@ -14,6 +14,7 @@ from typing import Any, Tuple
 from core.command_executor import SecureCommandExecutor, IS_TERMUX
 from storage.repository import ExecutionLogRepository
 from security.sanitizer import InputSanitizer, SecurityValidationError
+from security.confirmation import ConfirmationRequiredError, global_confirmation_manager
 
 logger = logging.getLogger("VoidTelegram.ShellHandlers")
 
@@ -95,13 +96,17 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
             return
 
         try:
-            # Execute command via centralized bounded streaming executor (NEVER shell=True, sanitized env)
+            # Execute command via centralized bounded streaming executor with server-side confirmation
+            session_id = f"tg:{user_id}:{message.chat.id}"
             res = SecureCommandExecutor.run_bounded(
                 argv,
                 timeout=15,
                 max_output_bytes=65536,
                 source=f"telegram_sh:{user_id}",
                 raise_on_timeout=False,
+                require_confirmation=True,
+                confirmation_user_id=user_id,
+                confirmation_session_id=session_id,
             )
             if res["timed_out"]:
                 bot.edit_message_text("⏱️ *Execution timed out after 15 seconds.*", message.chat.id, status_msg.message_id, parse_mode="Markdown")
@@ -134,6 +139,25 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
                     f"{status_icon} *Shell Output:*\n```text\n{output}\n```",
                     parse_mode="Markdown",
                 )
+        except ConfirmationRequiredError as cre:
+            markup = None
+            if types is not None:
+                markup = types.InlineKeyboardMarkup(row_width=2)
+                markup.add(
+                    types.InlineKeyboardButton("✅ Confirm & Run", callback_data=f"sh_confirm:{cre.token}"),
+                    types.InlineKeyboardButton("❌ Cancel", callback_data=f"sh_cancel:{cre.token}"),
+                )
+            ttl_sec = max(1, int(cre.expires_at - time.time()))
+            bot.edit_message_text(
+                f"⚠️ *Confirmation Required*\n\n"
+                f"• *Command:* `{cre.command_preview.replace('`', '')}`\n"
+                f"• *Reason:* {cre.reason}\n"
+                f"• *Expires in:* `{ttl_sec}s` (single-use, bound to your session)",
+                message.chat.id,
+                status_msg.message_id,
+                reply_markup=markup,
+                parse_mode="Markdown",
+            )
         except FileNotFoundError:
             bot.edit_message_text("❌ *Executable not found.*", message.chat.id, status_msg.message_id, parse_mode="Markdown")
         except Exception as e:
@@ -150,6 +174,55 @@ def register_shell_handlers(bot: Any, controller: Any) -> None:
             return
 
         data = call.data
+        session_id = f"tg:{user_id}:{chat_id}"
+
+        if data.startswith("sh_confirm:"):
+            token = data.split(":", 1)[1]
+            approved_argv = global_confirmation_manager.consume(
+                token, user_id=user_id, session_id=session_id
+            )
+            if approved_argv is None:
+                bot.answer_callback_query(call.id, "Confirmation expired, invalid, or unauthorized.", show_alert=True)
+                return
+            bot.answer_callback_query(call.id, "Confirmed. Executing...")
+            try:
+                # Token already verified & atomically consumed for exact approved_argv
+                res = SecureCommandExecutor.run_bounded(
+                    approved_argv,
+                    timeout=15,
+                    max_output_bytes=65536,
+                    source=f"telegram_sh_confirmed:{user_id}",
+                )
+                output = res["stdout"] or res["stderr"] or "[Command completed with no output]"
+                if len(output) > 3500:
+                    output = output[:3500] + "\n... [truncated]"
+                output = InputSanitizer.redact_secrets(output).replace("```", "'''")
+                icon = "✅" if res["returncode"] == 0 else f"⚠️ (exit {res['returncode']})"
+                bot.edit_message_text(
+                    f"{icon} *Confirmed Command Output:*\n```text\n{output}\n```",
+                    chat_id,
+                    message_id,
+                    parse_mode="Markdown",
+                )
+            except Exception as exc:
+                bot.edit_message_text(
+                    f"❌ *Execution error:* `{InputSanitizer.redact_secrets(str(exc))}`",
+                    chat_id,
+                    message_id,
+                    parse_mode="Markdown",
+                )
+            return
+
+        if data.startswith("sh_cancel:"):
+            token = data.split(":", 1)[1]
+            cancelled = global_confirmation_manager.cancel(token, user_id=user_id, session_id=session_id)
+            if not cancelled:
+                bot.answer_callback_query(call.id, "Confirmation already used or unauthorized.", show_alert=True)
+                return
+            bot.answer_callback_query(call.id, "Cancelled.")
+            bot.edit_message_text("🚫 *Pending command cancelled.*", chat_id, message_id, parse_mode="Markdown")
+            return
+
         bot.answer_callback_query(call.id)
 
         if data == "sh_custom":
