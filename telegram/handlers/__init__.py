@@ -22,6 +22,7 @@ from telegram.handlers.storage_handlers import register_storage_handlers, get_st
 from telegram.handlers.power_handlers import register_power_handlers, get_power_submenu
 from telegram.handlers.analytics_handlers import register_analytics_handlers, get_analytics_submenu
 from telegram.handlers.billing_handlers import register_billing_handlers, get_billing_keyboard, render_billing_card
+from telegram.handlers.session_handlers import register_session_handlers
 from telegram.handlers.hub_handlers import register_hub_handlers, get_screen_hub, get_vault_hub, get_terminal_hub, get_research_hub, get_apps_hub, get_security_hub
 from telegram.handlers.settings_handlers import register_settings_handlers, get_settings_keyboard, render_settings_card
 from telegram.handlers.callback_handlers import register_callback_handlers
@@ -55,8 +56,9 @@ def register_all_handlers(bot, controller):
     register_power_handlers(bot, controller)
     register_analytics_handlers(bot, controller)
 
-    # 3. Settings & Billing Handlers
+    # 3. Settings, Sessions & Billing Handlers
     register_settings_handlers(bot, controller)
+    register_session_handlers(bot, controller)
     register_billing_handlers(bot, controller)
 
     # 4. Fallback Callback Query Handler
