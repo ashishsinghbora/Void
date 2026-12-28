@@ -301,8 +301,22 @@ class CloudVaultService:
         file_id: str,
         destination_path: str,
         bot: Optional[Any] = None,
+        conflict_strategy: str = "PRESERVE_BOTH",
+        remote_mtime: float = 0.0,
     ) -> Optional[str]:
-        """Downloads a file stored in the Telegram Vault to a local path."""
+        """
+        Atomically downloads a file stored in the Telegram Vault to a local path
+        without silently overwriting conflicting local content.
+        """
+        from modules.sync_conflicts import (
+            ConflictStrategy,
+            atomic_write_bytes,
+            compute_bytes_sha256,
+            make_conflict_path,
+            resolve_sync_conflict,
+        )
+        import hashlib
+
         target_bot = bot or self._bot_instance
         if not target_bot:
             logger.error("Download failed: No bot instance available.")
@@ -311,11 +325,36 @@ class CloudVaultService:
         try:
             file_info = target_bot.get_file(file_id)
             downloaded_bytes = target_bot.download_file(file_info.file_path)
-            os.makedirs(os.path.dirname(os.path.abspath(destination_path)), exist_ok=True)
-            with open(destination_path, "wb") as f:
-                f.write(downloaded_bytes)
-            logger.info(f"Downloaded vault file {file_id} to {destination_path}")
-            return destination_path
+            abs_dest = os.path.abspath(destination_path)
+            os.makedirs(os.path.dirname(abs_dest), exist_ok=True)
+
+            remote_hash = compute_bytes_sha256(downloaded_bytes)
+            if os.path.exists(abs_dest):
+                h = hashlib.sha256()
+                with open(abs_dest, "rb") as existing:
+                    while chunk := existing.read(65536):
+                        h.update(chunk)
+                local_hash = h.hexdigest()
+                local_mtime = os.path.getmtime(abs_dest)
+                strat = ConflictStrategy(conflict_strategy)
+                decision = resolve_sync_conflict(
+                    local_sha256=local_hash,
+                    remote_sha256=remote_hash,
+                    local_mtime=local_mtime,
+                    remote_mtime=remote_mtime,
+                    strategy=strat,
+                )
+                if decision.action == "noop":
+                    return abs_dest
+                if decision.action == "keep_local" or decision.action == "ask_user":
+                    logger.warning("Vault download preserved existing local file (%s): %s", decision.reason, abs_dest)
+                    return abs_dest
+                if decision.action == "preserve_both":
+                    abs_dest = make_conflict_path(abs_dest, remote_hash)
+
+            atomic_write_bytes(abs_dest, downloaded_bytes, mode=0o600)
+            logger.info(f"Downloaded vault file {file_id} atomically to {abs_dest}")
+            return abs_dest
         except Exception as e:
             logger.error(f"Failed to download vault file {file_id}: {e}")
             return None

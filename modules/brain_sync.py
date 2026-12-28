@@ -13,9 +13,20 @@ import time
 import json
 import hashlib
 import logging
+import threading
 from typing import Dict, Any, List, Optional, Set
 
 from config.settings import global_config
+from modules.sync_conflicts import (
+    ConflictStrategy,
+    SyncRecord,
+    atomic_write_bytes,
+    atomic_write_json,
+    compute_bytes_sha256,
+    compute_object_id,
+    make_conflict_path,
+    resolve_sync_conflict,
+)
 
 logger = logging.getLogger("VoidModules.BrainSync")
 
@@ -42,13 +53,18 @@ class BrainSyncService:
         local_brain_dir: Optional[str] = None,
         local_vault_dir: Optional[str] = None,
         chat_id: Optional[int] = None,
+        conflict_strategy: ConflictStrategy = ConflictStrategy.PRESERVE_BOTH,
     ):
         self.bot = bot_instance or bot
         self.brain_dir = os.path.abspath(local_brain_dir or BRAIN_DIR)
         self.vault_dir = os.path.abspath(local_vault_dir or VAULT_DIR)
         os.makedirs(self.brain_dir, exist_ok=True)
         os.makedirs(self.vault_dir, exist_ok=True)
+        self.conflict_strategy = conflict_strategy
+        self._lock = threading.RLock()
         self._synced_file_hashes: Dict[str, str] = {}
+        self._sync_records: Dict[str, SyncRecord] = {}
+        self._pending_conflicts: List[Dict[str, Any]] = []
         self._sync_index_path = os.path.join(self.brain_dir, "sync_index.json")
         self._load_sync_index()
         self._running: bool = False
@@ -59,19 +75,55 @@ class BrainSyncService:
         self.bot = bot
 
     def _load_sync_index(self) -> None:
-        if os.path.exists(self._sync_index_path):
-            try:
-                with open(self._sync_index_path, "r", encoding="utf-8") as f:
-                    self._synced_file_hashes = json.load(f)
-            except Exception as e:
-                logger.debug(f"Error loading sync index: {e}")
+        if not os.path.exists(self._sync_index_path):
+            return
+        try:
+            with open(self._sync_index_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                return
+            # v2 structured format: {"version": 2, "records": {...}, "conflicts": [...]}
+            if raw.get("version") == 2 and isinstance(raw.get("records"), dict):
+                self._sync_records = {
+                    k: SyncRecord.from_dict(v, fallback_path=k)
+                    for k, v in raw["records"].items()
+                    if isinstance(v, dict)
+                }
+                self._synced_file_hashes = {k: r.base_sha256 or r.local_sha256 for k, r in self._sync_records.items()}
+                self._pending_conflicts = list(raw.get("conflicts", []))
+            else:
+                # Backward-compatible upgrade from legacy flat {path: sha256} map
+                for k, v in raw.items():
+                    if isinstance(v, str):
+                        self._synced_file_hashes[k] = v
+                        self._sync_records[k] = SyncRecord(
+                            object_id=compute_object_id(k),
+                            relative_path=k,
+                            local_sha256=v,
+                            remote_sha256=v,
+                            base_sha256=v,
+                            version=1,
+                            updated_at=time.time(),
+                        )
+        except Exception as e:
+            logger.debug(f"Error loading sync index: {e}")
 
     def _save_sync_index(self) -> None:
-        try:
-            with open(self._sync_index_path, "w", encoding="utf-8") as f:
-                json.dump(self._synced_file_hashes, f, indent=2)
-        except Exception as e:
-            logger.debug(f"Error saving sync index: {e}")
+        with self._lock:
+            payload = {
+                "version": 2,
+                "updated_at": time.time(),
+                "records": {k: r.to_dict() for k, r in self._sync_records.items()},
+                "conflicts": self._pending_conflicts[-100:],
+            }
+            try:
+                atomic_write_json(self._sync_index_path, payload, mode=0o600)
+            except Exception as e:
+                logger.debug(f"Error saving sync index: {e}")
+
+    def get_pending_conflicts(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return list(self._pending_conflicts)
 
     @staticmethod
     def compute_file_hash(file_path: str) -> str:
@@ -197,8 +249,32 @@ class BrainSyncService:
                         logger.debug(f"Sync dispatch notice for {f}: {ex}")
 
                     if success:
-                        self._synced_file_hashes[full_path] = curr_hash
-                        uploaded.append({"file": f, "path": full_path, "tag": tag, "hash": curr_hash})
+                        now = time.time()
+                        local_mtime = os.path.getmtime(full_path)
+                        with self._lock:
+                            prev = self._sync_records.get(full_path)
+                            ver = (prev.version + 1) if prev else 1
+                            rec = SyncRecord(
+                                object_id=prev.object_id if prev else compute_object_id(full_path),
+                                relative_path=full_path,
+                                local_sha256=curr_hash,
+                                remote_sha256=curr_hash,
+                                base_sha256=curr_hash,
+                                version=ver,
+                                local_mtime=local_mtime,
+                                remote_mtime=now,
+                                updated_at=now,
+                            )
+                            self._sync_records[full_path] = rec
+                            self._synced_file_hashes[full_path] = curr_hash
+                        uploaded.append({
+                            "file": f,
+                            "path": full_path,
+                            "tag": tag,
+                            "hash": curr_hash,
+                            "object_id": rec.object_id,
+                            "version": rec.version,
+                        })
 
         if uploaded:
             self._save_sync_index()
@@ -211,8 +287,20 @@ class BrainSyncService:
             "skipped_count": skipped_count,
         })
 
-    def save_cloud_document_to_local(self, filename: str, content_bytes: bytes, tag: str = "DOC") -> str:
-        """Saves a document or payload received from Telegram safely into local brain."""
+    def save_cloud_document_to_local(
+        self,
+        filename: str,
+        content_bytes: bytes,
+        tag: str = "DOC",
+        remote_revision: str = "",
+        remote_mtime: float = 0.0,
+        remote_version: int = 0,
+        strategy: Optional[ConflictStrategy] = None,
+    ) -> str:
+        """
+        Atomically saves a document received from Telegram into local brain with
+        deterministic conflict detection and resolution (never silently overwrites).
+        """
         safe_name = os.path.basename(str(filename or "").replace("\\", "/")).strip()
         if not safe_name or safe_name in (".", "..") or "\x00" in safe_name:
             raise ValueError(f"Unsafe cloud document filename: {filename!r}")
@@ -222,15 +310,125 @@ class BrainSyncService:
         if os.path.commonpath([local_path, target_dir]) != target_dir:
             raise ValueError(f"Path traversal blocked for filename: {filename!r}")
 
-        with open(local_path, "wb") as f:
-            f.write(content_bytes)
+        effective_strategy = strategy or self.conflict_strategy
+        remote_hash = compute_bytes_sha256(content_bytes)
+        now = time.time()
 
-        file_hash = self.compute_file_hash(local_path)
-        self._synced_file_hashes[local_path] = file_hash
-        self._save_sync_index()
+        with self._lock:
+            existing_rec = self._sync_records.get(local_path)
+            local_exists = os.path.exists(local_path)
+            local_hash = self.compute_file_hash(local_path) if local_exists else ""
+            local_mtime = os.path.getmtime(local_path) if local_exists else 0.0
+            base_hash = existing_rec.base_sha256 if existing_rec else ""
+            local_ver = existing_rec.version if existing_rec else 0
+            # When an existing file receives differing bytes WITHOUT remote revision/version
+            # metadata, treat it conservatively as a conflict (cannot prove fast-forward update).
+            has_remote_lineage = bool(remote_revision or remote_version)
+            effective_base = base_hash if has_remote_lineage else ""
 
-        logger.info(f"Saved and indexed cloud document to local phone brain: {local_path}")
-        return local_path
+            decision = resolve_sync_conflict(
+                local_sha256=local_hash,
+                remote_sha256=remote_hash,
+                base_sha256=effective_base,
+                local_mtime=local_mtime,
+                remote_mtime=remote_mtime,
+                local_version=local_ver,
+                remote_version=remote_version,
+                strategy=effective_strategy,
+            )
+
+            saved_path = local_path
+            if decision.action == "noop":
+                self._synced_file_hashes[local_path] = local_hash
+                self._sync_records[local_path] = SyncRecord(
+                    object_id=existing_rec.object_id if existing_rec else compute_object_id(local_path),
+                    relative_path=local_path,
+                    local_sha256=local_hash,
+                    remote_sha256=remote_hash,
+                    base_sha256=remote_hash,
+                    remote_revision=remote_revision,
+                    version=max(local_ver, remote_version, 1),
+                    local_mtime=local_mtime,
+                    remote_mtime=remote_mtime or now,
+                    updated_at=now,
+                    conflict_state="clean",
+                )
+            elif decision.action == "apply_remote":
+                atomic_write_bytes(local_path, content_bytes, mode=0o600)
+                new_ver = max(local_ver, remote_version) + (1 if existing_rec else 1 if not remote_version else 0)
+                self._synced_file_hashes[local_path] = remote_hash
+                self._sync_records[local_path] = SyncRecord(
+                    object_id=existing_rec.object_id if existing_rec else compute_object_id(local_path),
+                    relative_path=local_path,
+                    local_sha256=remote_hash,
+                    remote_sha256=remote_hash,
+                    base_sha256=remote_hash,
+                    remote_revision=remote_revision,
+                    version=max(new_ver, 1),
+                    local_mtime=os.path.getmtime(local_path),
+                    remote_mtime=remote_mtime or now,
+                    updated_at=now,
+                    conflict_state="clean",
+                )
+            elif decision.action == "keep_local":
+                if decision.conflict_detected:
+                    self._pending_conflicts.append({
+                        "object_id": existing_rec.object_id if existing_rec else compute_object_id(local_path),
+                        "path": local_path,
+                        "local_sha256": local_hash,
+                        "remote_sha256": remote_hash,
+                        "remote_revision": remote_revision,
+                        "resolution": "kept_local",
+                        "reason": decision.reason,
+                        "timestamp": now,
+                    })
+            elif decision.action == "preserve_both":
+                conflict_path = make_conflict_path(local_path, remote_hash)
+                atomic_write_bytes(conflict_path, content_bytes, mode=0o600)
+                saved_path = conflict_path
+                conflict_entry = {
+                    "object_id": existing_rec.object_id if existing_rec else compute_object_id(local_path),
+                    "path": local_path,
+                    "conflict_copy": conflict_path,
+                    "local_sha256": local_hash,
+                    "remote_sha256": remote_hash,
+                    "remote_revision": remote_revision,
+                    "resolution": "preserved_both",
+                    "reason": decision.reason,
+                    "timestamp": now,
+                }
+                self._pending_conflicts.append(conflict_entry)
+                self._sync_records[conflict_path] = SyncRecord(
+                    object_id=compute_object_id(conflict_path),
+                    relative_path=conflict_path,
+                    local_sha256=remote_hash,
+                    remote_sha256=remote_hash,
+                    base_sha256=remote_hash,
+                    remote_revision=remote_revision,
+                    version=1,
+                    local_mtime=os.path.getmtime(conflict_path),
+                    remote_mtime=remote_mtime or now,
+                    updated_at=now,
+                    conflict_state="preserved_copy",
+                )
+            elif decision.action == "ask_user":
+                self._pending_conflicts.append({
+                    "object_id": existing_rec.object_id if existing_rec else compute_object_id(local_path),
+                    "path": local_path,
+                    "local_sha256": local_hash,
+                    "remote_sha256": remote_hash,
+                    "remote_revision": remote_revision,
+                    "resolution": "pending_user",
+                    "reason": decision.reason,
+                    "timestamp": now,
+                })
+                if existing_rec:
+                    existing_rec.conflict_state = "pending_user"
+
+            self._save_sync_index()
+
+        logger.info("Cloud document reconciled (%s / %s): %s", decision.action, decision.reason, saved_path)
+        return saved_path
 
     async def run_async_sync(self, interval_seconds: float = 60.0) -> None:
         """Continuous non-blocking background sync loop."""
